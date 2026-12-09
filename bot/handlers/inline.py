@@ -8,10 +8,11 @@ from aiogram import Router
 from aiogram.types import InlineQuery, InlineQueryResultArticle, InputTextMessageContent
 
 import core
-from core.translit_todo import SCRIPT_CYRILLIC, SCRIPT_TODO
+from core.translit_todo import SCRIPT_CYRILLIC, SCRIPT_HUDUM, SCRIPT_TODO
 
 from .. import texts
 from ..formatting import MESSAGE_LIMIT
+from .hudum import from_hudum
 
 log = logging.getLogger(__name__)
 router = Router(name="inline_fix")
@@ -28,6 +29,15 @@ def _article(result_id: str, title: str, description: str, text: str) -> InlineQ
 
 def _inline_results(text: str) -> list[InlineQueryResultArticle]:
     script = core.detect_script(text)
+    if script == SCRIPT_HUDUM:
+        try:
+            todo = from_hudum(text)
+        except Exception:
+            log.exception("не удалось переложить inline-текст худум в тодо")
+            return []
+        if len(todo) <= MESSAGE_LIMIT:
+            return [_article("todo", texts.INLINE_TODO_TITLE, todo, todo)]
+        return []
     results = []
     if script == SCRIPT_CYRILLIC:
         try:

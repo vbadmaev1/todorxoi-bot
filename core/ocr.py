@@ -106,6 +106,7 @@ FEW_LETTERS = 10
 PLATE_MIN_LETTERS = 3
 # Меньше букв на всю картинку — считаем, что тодо бичиг на ней нет.
 MIN_LETTERS = 2
+_HUDUM_LETTER = re.compile(r"[ᠠ-ᡂ]")
 
 _BOX_COLORS = ((230, 40, 40), (30, 110, 235))   # соседние столбцы — разным цветом
 _UNREAD_COLOR = (130, 130, 130)                  # размытый столбец, которого нет в тексте
@@ -633,7 +634,15 @@ def recognize(
     best = read_page(img, split_page, model)
     plate_box = None
     steps["разметка и модель"] = (time.perf_counter() - t0) * 1000
-    poor = best is None or best[2] < FEW_LETTERS or best[1] < LOW_CONFIDENCE
+    # Короткая надпись худум может быть полностью прочитана за один проход.
+    # Проверка переворота столбца уже показала, что исходная ориентация лучше.
+    short_hudum = (
+        script == "hudum" and best is not None and len(best[0]) == 1
+        and len(_HUDUM_LETTER.findall(best[0][0])) >= 4
+        and best[1] >= LOW_CONFIDENCE and best[3].get("flip_gain", 0.0) <= -FLIP_GAIN
+    )
+    few_letters = MIN_LETTERS if short_hudum else FEW_LETTERS
+    poor = best is None or best[2] < few_letters or best[1] < LOW_CONFIDENCE
     if poor or best[3].get("flip_gain", 0.0) >= FLIP_GAIN:
         # Фото или скан повёрнуты: у пустотной рукописи обороты листов сняты вверх ногами, титульная
         # строка — поперёк кадра. Вверх ногами модель читает почти уверенно (0.92 на синтетике), поэтому
@@ -647,7 +656,7 @@ def recognize(
             if _better_turn(r, best):
                 best, img = r, turned
         steps["поворот"] = (time.perf_counter() - t0) * 1000
-    if best is None or best[2] < FEW_LETTERS or best[1] < LOW_CONFIDENCE:
+    if best is None or best[2] < few_letters or best[1] < LOW_CONFIDENCE:
         # Текст двух полярностей сразу (плакат, таблица: белое на синих ячейках и синее на светлых) —
         # бинаризация по местному контрасту вместо одной полярности на весь кадр.
         t0 = time.perf_counter()
