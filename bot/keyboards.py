@@ -106,7 +106,7 @@ def result_keyboard(request_id: int, target: str, with_feedback: bool = True, *,
 
 def settings_menu(
     opts, fix_letters: bool = False, punctuation: str = "off", show_time: bool = True,
-    ocr_script: str = "todo",
+    ocr_script: str = "auto",
 ) -> InlineKeyboardMarkup:
     """Главный экран /settings: что менять."""
     return InlineKeyboardMarkup(

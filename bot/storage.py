@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
     fix_letters TEXT,               -- on | off: исправлять текст без калмыцких букв
     punctuation TEXT,               -- off | frame | all: знаки препинания тодо бичиг
     show_time  TEXT,                -- on | off: время работы под ответом
-    ocr_script TEXT,                -- todo | hudum: письмо на входе OCR
+    ocr_script TEXT,                -- auto | todo | hudum: письмо на входе OCR
     updated_at TEXT NOT NULL
 );
 

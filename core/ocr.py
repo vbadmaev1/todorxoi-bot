@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 ocr.py — распознавание с фото: картинка -> столбцы -> текст.
-По умолчанию использует OCR тодо; для худум используется адаптер hudum_ocr.py.
+По умолчанию функция recognize читает тодо. Бот передаёт выбранный режим,
+в том числе auto. Для худума используется адаптер hudum_ocr.py.
 
   1. page_layout.split_page режет страницу на столбцы (выпрямляет наклон,
      выкидывает колонтитулы и пыль) — подробности в самом модуле.
@@ -219,6 +220,7 @@ class OcrResult:
     steps_ms: dict = field(default_factory=dict)
     unreadable: int = 0                    # столбцов с текстом, который не разобрать (размыт)
     script: str = "todo"
+    script_uncertain: bool = False
 
     @property
     def todo(self) -> str:
@@ -460,7 +462,11 @@ def _read_page(page, split_page, model, trim=False, *, clean=tidy, junk_mean=JUN
     cols, dbg = split_page(page, debug=True)
     if not cols:
         return None
-    todo, confidence, probs = model.read(cols, char_probs=True)
+    return _read_columns(cols, dbg, model, trim, clean=clean, junk_mean=junk_mean)
+
+
+def _read_columns(cols, dbg, model, trim=False, *, clean=tidy, junk_mean=JUNK_MEAN, reading=None):
+    todo, confidence, probs = model.read(cols, char_probs=True) if reading is None else reading
     keep = [not _junk_column(t, p, junk_mean) for t, p in zip(todo, probs)]
     dbg["unread"] = [] if trim else _unreadable_boxes(todo, dbg["boxes"], keep)
     keep = [k and not m for k, m in zip(keep, _margin_columns(dbg["boxes"]))]
@@ -486,12 +492,39 @@ def _read_page(page, split_page, model, trim=False, *, clean=tidy, junk_mean=JUN
     return todo, confidence, letters, dbg
 
 
-def _confident_hudum_column(result) -> bool:
+def _load_ocr_model(script):
+    if script == "hudum":
+        from .hudum_ocr import get_model as get_hudum_model
+
+        return get_hudum_model()
+    return get_model()
+
+
+def _ocr_options(script):
+    # Более строгий порог тодо отбрасывает читаемые столбцы худума.
+    return {"clean": lambda text: text.strip(" "), "junk_mean": 0.75} if script == "hudum" else {}
+
+
+def _read_auto(page, split_page, trim=False, *, models):
+    from .ocr_script import choose_script
+
+    columns, debug = split_page(page, debug=True)
+    if not columns:
+        return None
+    script, uncertain, reading = choose_script(columns, models)
+    result = _read_columns(columns, debug, models[script], trim, reading=reading, **_ocr_options(script))
+    debug["script"] = script
+    debug["script_uncertain"] = uncertain
+    return result
+
+
+def _confident_hudum_column(result, requested_script) -> bool:
     if result is None:
         return False
     columns, confidence, _, debug = result
     return (
-        len(columns) == 1 and len(_HUDUM_LETTER.findall(columns[0])) >= 4
+        debug.get("script", requested_script) == "hudum"
+        and len(columns) == 1 and len(_HUDUM_LETTER.findall(columns[0])) >= 4
         and confidence >= LOW_CONFIDENCE and debug.get("flip_gain", 0.0) <= -FLIP_GAIN
     )
 
@@ -618,35 +651,39 @@ def recognize(
 
     punctuation — знаки препинания в ответе (PUNCT_* из punctuation.py): по
     умолчанию убираются и те, что модель прочитала на странице тодо.
-    Для худум сохраняется Unicode, распознанный моделью."""
+    Для худум сохраняется Unicode, распознанный моделью. В режиме auto
+    обе модели оценивают одни и те же столбцы, а возвращается выбранное письмо."""
     started = time.perf_counter()
     steps = {}
     # OcrUnavailable — до того, как тратить время на картинку
     split_page = _split_page()
-    if script == "hudum":
-        from .hudum_ocr import get_model as get_hudum_model
-
-        model = get_hudum_model()
-        # The Todo cutoff drops a legible printed column in the Hudum sample.
-        read_page = functools.partial(_read_page, clean=lambda text: text.strip(" "), junk_mean=0.75)
-    elif script == "todo":
-        model = get_model()
-        read_page = _read_page
+    if script == "auto":
+        models = {}
+        for candidate in ("todo", "hudum"):
+            try:
+                models[candidate] = _load_ocr_model(candidate)
+            except OcrUnavailable as exc:
+                log.warning("OCR %s недоступен для автоопределения: %s", candidate, exc)
+        if not models:
+            raise OcrUnavailable("нет доступных моделей OCR")
+        read_page = functools.partial(_read_auto, models=models)
+    elif script in ("todo", "hudum"):
+        read_page = functools.partial(_read_page, model=_load_ocr_model(script), **_ocr_options(script))
     else:
         raise ValueError(f"Неизвестное письмо OCR: {script}")
-    script_name = "худум бичик" if script == "hudum" else "тодо бичик"
+    script_name = {"todo": "тодо бичик", "hudum": "худум бичик", "auto": "тодо или худум бичик"}[script]
 
     t0 = time.perf_counter()
     img = open_image(data)
     steps["картинка"] = (time.perf_counter() - t0) * 1000
 
     t0 = time.perf_counter()
-    best = read_page(img, split_page, model)
+    best = read_page(img, split_page)
     plate_box = None
     steps["разметка и модель"] = (time.perf_counter() - t0) * 1000
     # Короткая надпись худум может быть полностью прочитана за один проход.
     # Проверка переворота столбца уже показала, что исходная ориентация лучше.
-    short_hudum = script == "hudum" and _confident_hudum_column(best)
+    short_hudum = _confident_hudum_column(best, script)
     few_letters = MIN_LETTERS if short_hudum else FEW_LETTERS
     poor = best is None or best[2] < few_letters or best[1] < LOW_CONFIDENCE
     if poor or best[3].get("flip_gain", 0.0) >= FLIP_GAIN:
@@ -658,8 +695,8 @@ def recognize(
         upright = img
         for rot in ((180, 90, 270) if poor else (180,)):
             turned = upright.rotate(rot, expand=True)
-            r = read_page(turned, split_page, model)
-            short_hudum = script == "hudum" and _confident_hudum_column(r)
+            r = read_page(turned, split_page)
+            short_hudum = _confident_hudum_column(r, script)
             min_letters = MIN_LETTERS if short_hudum else FEW_LETTERS
             if _better_turn(r, best, min_letters=min_letters):
                 best, img = r, turned
@@ -670,7 +707,7 @@ def recognize(
         # бинаризация по местному контрасту вместо одной полярности на весь кадр.
         t0 = time.perf_counter()
         # Плакат пёстрый (рамки, фото, кириллица), как надпись на предмете: неуверенное по краям столбцов срезаем.
-        r = read_page(img, functools.partial(split_page, local=True), model, trim=True)
+        r = read_page(img, functools.partial(split_page, local=True), trim=True)
         if _better_turn(r, best):
             best = r
         steps["местный контраст"] = (time.perf_counter() - t0) * 1000
@@ -680,7 +717,7 @@ def recognize(
         t0 = time.perf_counter()
         from .page_layout import find_plates
         for plate, box in find_plates(img):
-            r = read_page(plate, split_page, model, trim=True)
+            r = read_page(plate, split_page, trim=True)
             if r is not None and r[2] < PLATE_MIN_LETTERS:
                 continue
             if _rank(r) > _rank(best):
@@ -698,6 +735,7 @@ def recognize(
             "сверху вниз, а буквы крупные и чёткие."
         )
 
+    script = dbg.get("script", script)
     translit, cyrillic = [], []
     if script == "todo":
         todo = drop_leading_birga(todo)
@@ -713,6 +751,7 @@ def recognize(
 
     res = OcrResult(columns=todo, translit_columns=translit, cyrillic_columns=cyrillic,
                     confidence=confidence, angle=dbg["angle"], steps_ms=steps, script=script,
+                    script_uncertain=dbg.get("script_uncertain", False),
                     unreadable=0 if plate_box is not None else len(dbg.get("unread", [])))
     if overlay:
         t0 = time.perf_counter()

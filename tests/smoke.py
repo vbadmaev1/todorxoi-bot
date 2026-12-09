@@ -909,6 +909,24 @@ async def _check_ocr(dp, bot, session, storage):
     ratio = difflib.SequenceMatcher(None, sample.todo, got).ratio()
     check(ratio > 0.95, f"распознанный текст совпадает с нарисованным ({ratio:.1%})")
 
+    from core.shaper import render_line
+    from core.todo_image import DEFAULT_TODO_FONT
+
+    hudum_text = "ᠮᠣᠩᠭᠣᠯ ᠪᠢᠴᠢᠭ ᠰᠤᠷᠬᠤ"
+    hudum_image = render_line(hudum_text, DEFAULT_TODO_FONT, 48,
+                              (0, 0, 0, 255), (255, 255, 255, 255))
+    buffer = io.BytesIO()
+    hudum_image.transpose(Image.Transpose.ROTATE_270).save(buffer, "PNG")
+    hudum_photo = buffer.getvalue()
+    session.files["hudum_photo"] = hudum_photo
+    await dp.feed_update(bot, Update(update_id=_next_id(), message=photo_message("hudum_photo", hudum_photo)))
+    _, m = session.last()
+    row = await storage.get_request(max_request_id(storage))
+    check(row["input_text"] == "photo:hudum_photo" and bool(row["hudum"]) and row["todo"] is None,
+          "автоопределение распознаёт и сохраняет худум с обычного фото")
+    buttons = [b.text for row in m.reply_markup.inline_keyboard for b in row] if m.reply_markup else []
+    check("→ Худум бичик" not in buttons, "под худумом не предлагается переход в худум")
+
     framed = ocr.recognize(png, overlay=False, punctuation="frame")
     check(framed.todo.startswith("\u1800") and framed.todo.endswith("\u1805"),
           "распознанное фото: бирга и четыре точки по настройке")
@@ -1098,14 +1116,15 @@ async def _check_ocr(dp, bot, session, storage):
     _, m = session.last("SendMessage")
     check("Фото → текст" in m.text, "/ocr без фото объясняет, что прислать")
 
-    check("Сейчас распознаю <b>Тодо бичик</b>" in m.text, "обычное фото по умолчанию идёт в OCR тодо")
+    check("Определяю письмо на фото автоматически" in m.text, "OCR по умолчанию определяет письмо")
 
     from unittest.mock import patch
 
     await dp.feed_update(bot, cb("set:pick:ocr_script"))
     _, menu = session.last("EditMessageText")
     buttons = {btn.callback_data: btn.text for row in menu.reply_markup.inline_keyboard for btn in row}
-    check(buttons.get("set:set:ocr_script:todo") == "Тодо бичик ✓"
+    check(buttons.get("set:set:ocr_script:auto") == "Автоматически ✓"
+          and buttons.get("set:set:ocr_script:todo") == "Тодо бичик"
           and buttons.get("set:set:ocr_script:hudum") == "Худум бичик", "в /settings можно выбрать письмо на фото")
     await dp.feed_update(bot, cb("set:set:ocr_script:hudum"))
     await dp.feed_update(bot, msg("/ocr"))
@@ -1132,10 +1151,22 @@ async def _check_ocr(dp, bot, session, storage):
           and "Худум бичик:" in m.text and "ᠮᠣᠩᠭᠣᠯ" in m.text
           and row["hudum"] == "ᠮᠣᠩᠭᠣᠯ" and row["todo"] is None,
           "обычное фото отправляется в худум OCR и ответ сохраняется как худум")
+    await dp.feed_update(bot, cb("set:set:ocr_script:todo"))
+    with patch("core.ocr.recognize", return_value=ocr.OcrResult(columns=["ᡐᡆᡑᡆ"], translit_columns=[])) as recognize:
+        await dp.feed_update(bot, Update(update_id=_next_id(), message=photo_message("ph1", png)))
+    check(recognize.call_args.kwargs.get("script") == "todo", "ручное тодо имеет приоритет над автоопределением")
+
     await dp.feed_update(bot, cb("set:reset:-"))
     await dp.feed_update(bot, msg("/ocr"))
     _, m = session.last("SendMessage")
-    check("Сейчас распознаю <b>Тодо бичик</b>" in m.text, "сброс настроек возвращает OCR тодо")
+    check("Определяю письмо на фото автоматически" in m.text, "сброс настроек возвращает автоопределение")
+
+    unsure = ocr.OcrResult(columns=["ᠮᠣᠩᠭᠣᠯ"], translit_columns=[], script="hudum", script_uncertain=True)
+    with patch("core.ocr.recognize", return_value=unsure) as recognize:
+        await dp.feed_update(bot, Update(update_id=_next_id(), message=photo_message("ph1", png)))
+    _, m = session.last("SendMessage")
+    check(recognize.call_args.kwargs.get("script") == "auto" and "Письмо определено неуверенно" in m.text,
+          "автоопределение предупреждает о неоднозначном выборе письма")
 
     await dp.feed_update(bot, doc_msg("d1", "book.pdf", "application/pdf"))
     _, m = session.last("SendMessage")

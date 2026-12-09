@@ -68,8 +68,8 @@ async def cmd_ocr(
         await read_image(message, *picked, storage=storage, config=config)
     else:
         user = message.from_user
-        script = await load_ocr_script(storage, user.id) if user else "todo"
-        await message.answer(texts.OCR_HINT.format(script=texts.OCR_SCRIPT_LABELS[script]))
+        script = await load_ocr_script(storage, user.id) if user else "auto"
+        await message.answer(texts.OCR_HINT.format(mode=texts.OCR_MODE_HINTS[script]))
 
 
 @router.message(StateFilter(None), F.photo | F.document)
@@ -111,7 +111,7 @@ async def read_image(
     punctuation = (
         await load_punctuation(storage, user.id) if user else core_ocr.DEFAULT_PUNCT
     )
-    script = await load_ocr_script(storage, user.id) if user else "todo"
+    script = await load_ocr_script(storage, user.id) if user else "auto"
     await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)
     try:
         data = (await message.bot.download(file_id)).getvalue()
@@ -144,7 +144,7 @@ async def read_image(
         ok=True,
         **base,
     )
-    markup = keyboards.result_keyboard(request_id, TARGET_OCR, with_hudum=script == "todo")
+    markup = keyboards.result_keyboard(request_id, TARGET_OCR, with_hudum=res.script == "todo")
     show_time = await load_show_time(storage, user.id) if user else True
     await _answer(message, res, markup, show_time)
 

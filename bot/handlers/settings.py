@@ -76,7 +76,7 @@ async def load_show_time(storage: Storage, user_id: int) -> bool:
 
 async def load_ocr_script(storage: Storage, user_id: int) -> str:
     saved = (await storage.get_settings(user_id)).get("ocr_script")
-    return saved if saved in texts.OCR_SCRIPT_LABELS else "todo"
+    return saved if saved in texts.OCR_SCRIPT_LABELS else "auto"
 
 
 def _describe(opts: ImageOptions, fix_letters: bool, punct: str, show_time: bool, ocr_script: str) -> str:
