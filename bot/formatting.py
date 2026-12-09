@@ -182,7 +182,7 @@ def render_ocr(res, show_time: bool = True) -> list:
     if res.script == "hudum":
         from core.hudum_reading import hudum_to_latin
 
-        blocks += _code_blocks(texts.HUDUM_READING_TITLES["latin"],
+        blocks += _code_blocks(texts.HUDUM_LATIN_TITLE,
                                [hudum_to_latin(column) for column in res.columns])
     if res.unreadable:
         blocks.append(

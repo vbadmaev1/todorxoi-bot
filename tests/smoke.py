@@ -716,23 +716,20 @@ async def main():
     check("<code>ᡎᡄᠷ</code>" in answer.text and "<code>ger</code>" in answer.text,
           "/from_hudum показывает тодо и латинское чтение")
     hudum_id = max_request_id(storage)
-    await dp.feed_update(bot, cb(f"hudum_read:khalkha:{hudum_id}"))
-    _, answer = session.last("SendMessage")
-    check("<code>гэр</code>" in answer.text, "кнопка читает исходный худум по-халхасски")
+    reading_buttons = [b.callback_data for row in answer.reply_markup.inline_keyboard for b in row]
+    check(reading_buttons == [f"hudum_read:latin:{hudum_id}"], "под текстом худума только кнопка латиницы")
+    for old_target in ("khalkha", "kalmyk"):
+        await dp.feed_update(bot, cb(f"hudum_read:{old_target}:{hudum_id}"))
+        _, callback_answer = session.last("AnswerCallbackQuery")
+        check("отключено" in callback_answer.text, f"прежняя кнопка {old_target} отключена")
     await dp.feed_update(bot, msg("/hudum_latin ᠮᠣᠩᠭᠣᠯ ᠪᠢᠴᠢᠭ ᠬᠦᠮᠦᠨ"))
     _, answer = session.last("SendMessage")
     check("<code>mongγol bičig kümün</code>" in answer.text,
           "латиница худума различает чтение q/k и γ/g")
-    await dp.feed_update(bot, msg("/hudum_khalkha ᠬᠦᠮᠦᠨ ᠩᠩᠩ"))
-    _, answer = session.last("SendMessage")
-    check("<code>хүн ᠩᠩᠩ</code>" in answer.text
-          and "Форм с несколькими вариантами: 1." in answer.text
-          and "Без преобразования осталось форм: 1." in answer.text,
-          "халхасское чтение отмечает неоднозначные и неизвестные формы")
-    await dp.feed_update(bot, msg("/hudum_kalmyk ᠬᠦᠮᠦᠨ"))
-    _, answer = session.last("SendMessage")
-    check("<code>Күн</code>" in answer.text and "Приблизительное" in answer.text,
-          "калмыцкое чтение использует тодо и помечается как приблизительное")
+    for old_command in ("hudum_khalkha", "hudum_kalmyk"):
+        await dp.feed_update(bot, msg(f"/{old_command} ᠬᠦᠮᠦᠨ"))
+        _, answer = session.last("SendMessage")
+        check("Не знаю такой команды" in answer.text, f"команда /{old_command} отключена")
     await dp.feed_update(bot, msg("/khalkha_to_hudum Хүн хотоос ирсэн."))
     _, answer = session.last("SendMessage")
     check("<code>ᠬᠦᠮᠦᠨ ᠬᠣᠲᠠ\u180eᠠᠴᠠ ᠢᠷᠡᠭᠰᠡᠨ.</code>" in answer.text,
@@ -954,8 +951,9 @@ async def _check_ocr(dp, bot, session, storage):
     buttons = [b.text for row in m.reply_markup.inline_keyboard for b in row] if m.reply_markup else []
     check("→ Худум бичик" not in buttons, "под худумом не предлагается переход в худум")
     body = getattr(m, "caption", None) or getattr(m, "text", None) or ""
-    check("Латиница худума" in body and "→ Халхасская кириллица" in buttons,
-          "в ответе на худум OCR есть латиница и кнопка халхасского чтения")
+    check("Латиница худума" in body and "→ Латиница худума" in buttons
+          and "→ Халхасская кириллица" not in buttons and "→ По-калмыцки" not in buttons,
+          "в ответе на худум OCR сохранена только кнопка латиницы")
     await dp.feed_update(bot, cb(f"hudum_read:latin:{row['id']}"))
     _, answer = session.last("SendMessage")
     check("Латиница худума" in answer.text and "mongγol" in answer.text,
