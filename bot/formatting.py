@@ -185,6 +185,8 @@ def render_ocr(res, show_time: bool = True) -> list:
             + (texts.OCR_UNREADABLE_OVERLAY if res.overlay else "")
             + texts.OCR_UNREADABLE_HINT
         )
+    if res.script_uncertain:
+        blocks.append(texts.OCR_SCRIPT_UNCERTAIN)
     if res.low_confidence:
         blocks.append(texts.OCR_LOW_CONFIDENCE.format(script=texts.OCR_SCRIPT_LABELS[res.script].lower()))
     if show_time:
