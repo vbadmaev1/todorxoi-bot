@@ -486,10 +486,20 @@ def _read_page(page, split_page, model, trim=False, *, clean=tidy, junk_mean=JUN
     return todo, confidence, letters, dbg
 
 
-def _better_turn(r, best) -> bool:
+def _confident_hudum_column(result) -> bool:
+    if result is None:
+        return False
+    columns, confidence, _, debug = result
+    return (
+        len(columns) == 1 and len(_HUDUM_LETTER.findall(columns[0])) >= 4
+        and confidence >= LOW_CONFIDENCE and debug.get("flip_gain", 0.0) <= -FLIP_GAIN
+    )
+
+
+def _better_turn(r, best, *, min_letters=FEW_LETTERS) -> bool:
     """Повёрнутое прочтение r лучше прямого best: уверенно и прочитано заметно больше — или столько же,
     но заметно увереннее (короткий текст вверх ногами: 0.92 -> 0.98 при тех же буквах)."""
-    if r is None or r[1] < ROTATED_MIN_CONFIDENCE or r[2] < FEW_LETTERS:   # пустой лист в любом повороте
+    if r is None or r[1] < ROTATED_MIN_CONFIDENCE or r[2] < min_letters:   # пустой лист в любом повороте
         return False                                                       # даёт 3–4 уверенные «буквы»
     if best is None or _mass(r) > ROTATION_GAIN * _mass(best):
         return True
@@ -636,11 +646,7 @@ def recognize(
     steps["разметка и модель"] = (time.perf_counter() - t0) * 1000
     # Короткая надпись худум может быть полностью прочитана за один проход.
     # Проверка переворота столбца уже показала, что исходная ориентация лучше.
-    short_hudum = (
-        script == "hudum" and best is not None and len(best[0]) == 1
-        and len(_HUDUM_LETTER.findall(best[0][0])) >= 4
-        and best[1] >= LOW_CONFIDENCE and best[3].get("flip_gain", 0.0) <= -FLIP_GAIN
-    )
+    short_hudum = script == "hudum" and _confident_hudum_column(best)
     few_letters = MIN_LETTERS if short_hudum else FEW_LETTERS
     poor = best is None or best[2] < few_letters or best[1] < LOW_CONFIDENCE
     if poor or best[3].get("flip_gain", 0.0) >= FLIP_GAIN:
@@ -653,8 +659,11 @@ def recognize(
         for rot in ((180, 90, 270) if poor else (180,)):
             turned = upright.rotate(rot, expand=True)
             r = read_page(turned, split_page, model)
-            if _better_turn(r, best):
+            short_hudum = script == "hudum" and _confident_hudum_column(r)
+            min_letters = MIN_LETTERS if short_hudum else FEW_LETTERS
+            if _better_turn(r, best, min_letters=min_letters):
                 best, img = r, turned
+                few_letters = min_letters
         steps["поворот"] = (time.perf_counter() - t0) * 1000
     if best is None or best[2] < few_letters or best[1] < LOW_CONFIDENCE:
         # Текст двух полярностей сразу (плакат, таблица: белое на синих ячейках и синее на светлых) —

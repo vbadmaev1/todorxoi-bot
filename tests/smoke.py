@@ -1118,6 +1118,11 @@ async def _check_ocr(dp, bot, session, storage):
     check(read_page.call_count == 1 and result.hudum == "ᠮᠣᠩᠭᠣᠯ",
           "короткая надпись худум с уверенной ориентацией читается за один проход")
 
+    with patch("core.ocr._read_page", side_effect=[None, None, short_hudum, None]):
+        result = ocr.recognize(png, overlay=False, script="hudum")
+    check(result.hudum == "ᠮᠣᠩᠭᠣᠯ" and "поворот" in result.steps_ms,
+          "короткая надпись худум принимается и после поворота")
+
     mock_result = ocr.OcrResult(columns=["ᠮᠣᠩᠭᠣᠯ"], translit_columns=[], script="hudum")
     with patch("core.ocr.recognize", return_value=mock_result) as recognize:
         await dp.feed_update(bot, Update(update_id=_next_id(), message=photo_message("ph1", png)))
