@@ -518,28 +518,38 @@ def todo_to_translit(todo_text):
 # ЧАСТЬ 4 — определение, чем именно является присланный текст
 # =============================================================================
 
-# Юникод-блок Mongolian: U+1800..U+18AF (тодо бичиг живёт здесь же)
-_TODO_RE = re.compile(r"[᠀-᢯]")
+# У тодо и худума есть общие буквы. Их сохраняем в ветке тодо,
+# если в тексте нет букв, характерных для худума.
+_TODO_RE = re.compile(r"[\u1843-\u185c\u1898\u1899]")
+_HUDUM_RE = re.compile(r"[\u1820-\u1842]")
+_TODO_SHARED = frozenset("ᠠᠨᠯᠰᠱᠴᠷᠸᠼᡀ")
 # кириллица, включая калмыцкие буквы ә ө ү һ җ ң
 _CYRILLIC_RE = re.compile(r"[а-яёәөүһҗңА-ЯЁӘӨҮҺҖҢ]")
 # латиница проекта (с диакритикой)
 _LATIN_RE = re.compile(r"[a-zA-Zāēīōūȫǖöüγčšǰ]")
 
 SCRIPT_TODO = "todo"
+SCRIPT_HUDUM = "hudum"
 SCRIPT_CYRILLIC = "cyrillic"
 SCRIPT_TRANSLIT = "translit"
 SCRIPT_UNKNOWN = "unknown"
 
 
 def detect_script(text):
-    """Определяет, в какой системе записан текст: тодо бичиг, калмыцкая
-    кириллица или транслитерация на латинице."""
+    """Определяет письмо по буквам. Знаки препинания и FVS не решают выбор."""
     if _TODO_RE.search(text):
         return SCRIPT_TODO
+    mongolian = _HUDUM_RE.findall(text)
+    if mongolian:
+        return SCRIPT_TODO if _TODO_SHARED.issuperset(mongolian) else SCRIPT_HUDUM
     if _CYRILLIC_RE.search(text):
         return SCRIPT_CYRILLIC
     if _LATIN_RE.search(text):
         return SCRIPT_TRANSLIT
+    # Для одних монгольских знаков сохраняем обработку тодо, например
+    # сообщение «Нечего нарисовать» в режиме картинки.
+    if re.search(r"[\u1800-\u1819]", text):
+        return SCRIPT_TODO
     return SCRIPT_UNKNOWN
 
 

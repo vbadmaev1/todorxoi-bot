@@ -697,6 +697,20 @@ async def main():
     await dp.feed_update(bot, msg("/hudum гер"))
     _, answer = session.last("SendMessage")
     check("<code>ᠭᠡᠷ</code>" in answer.text, "/hudum с текстом меняет режим и обрабатывает текст")
+    await dp.feed_update(bot, msg("ᠭᠡᠷ"))
+    _, answer = session.last("SendMessage")
+    check("Входной текст — худум бичик." in answer.text
+          and "<code>ᡎᡄᠷ</code>" in answer.text,
+          "обычный текст худум автоматически перекладывается в тодо")
+    await dp.feed_update(bot, msg("/mode"))
+    _, answer = session.last("SendMessage")
+    check("Худум бичик" in answer.text, "вход худум не меняет выбранный режим")
+    from core import detect_script
+
+    check(detect_script("ᠰᠠᠷ") == "todo"
+          and detect_script("ᠭᠡᠷ᠂") == "hudum"
+          and detect_script("гер ᠂") == "cyrillic",
+          "детектор отличает буквы худум от общих букв и знаков")
     await dp.feed_update(bot, msg("/from_hudum ᠭᠡᠷ"))
     _, answer = session.last("SendMessage")
     check("<code>ᡎᡄᠷ</code>" in answer.text, "/from_hudum ᠭᠡᠷ → ᡎᡄᠷ")
@@ -713,6 +727,7 @@ async def main():
         ("???", []),
         ("ger", [("todo", "ᡎᡄᠷ"), ("hudum", "ᠭᠡᠷ")]),
         ("ᡎᡄᠷ", [("hudum", "ᠭᠡᠷ")]),
+        ("ᠭᠡᠷ", [("todo", "ᡎᡄᠷ")]),
     ):
         query = InlineQuery(id=str(_next_id()), from_user=USER, query=raw,
                             offset="", chat_type="group")
@@ -1096,6 +1111,17 @@ async def _check_ocr(dp, bot, session, storage):
     await dp.feed_update(bot, msg("/ocr"))
     _, m = session.last("SendMessage")
     check("Сейчас распознаю <b>Худум бичик</b>" in m.text, "/ocr показывает выбранный худум")
+
+    short_hudum = (["ᠮᠣᠩᠭᠣᠯ"], 0.96, 6, {"angle": 0, "flip_gain": -0.5})
+    with patch("core.ocr._read_page", return_value=short_hudum) as read_page:
+        result = ocr.recognize(png, overlay=False, script="hudum")
+    check(read_page.call_count == 1 and result.hudum == "ᠮᠣᠩᠭᠣᠯ",
+          "короткая надпись худум с уверенной ориентацией читается за один проход")
+
+    with patch("core.ocr._read_page", side_effect=[None, None, short_hudum, None]):
+        result = ocr.recognize(png, overlay=False, script="hudum")
+    check(result.hudum == "ᠮᠣᠩᠭᠣᠯ" and "поворот" in result.steps_ms,
+          "короткая надпись худум принимается и после поворота")
 
     mock_result = ocr.OcrResult(columns=["ᠮᠣᠩᠭᠣᠯ"], translit_columns=[], script="hudum")
     with patch("core.ocr.recognize", return_value=mock_result) as recognize:

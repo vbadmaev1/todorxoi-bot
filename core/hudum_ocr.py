@@ -16,6 +16,9 @@ _CHARS = " " + "".join(map(chr, (
     *range(0x1880, 0x18AB), 0x202F,
 )))
 _LINE_HEIGHT = 32
+# Верхняя граница ширины из обучения. Слишком узкая рамка не должна
+# превращаться в тензор из десятков тысяч шагов рекуррентной модели.
+_MAX_LINE_WIDTH = 1152
 
 
 class Model:
@@ -42,7 +45,7 @@ class Model:
         conf_sum, conf_count = 0.0, 0
         for column in columns:
             line = column.convert("L").transpose(Image.Transpose.ROTATE_90)
-            width = max(8, int(line.width * _LINE_HEIGHT / line.height))
+            width = min(_MAX_LINE_WIDTH, max(8, int(line.width * _LINE_HEIGHT / line.height)))
             line = line.resize((width, _LINE_HEIGHT), Image.Resampling.BILINEAR)
             pixels = np.asarray(line, dtype=np.float32) / 255.0
             # Unlike Todo OCR, this graph expects white background = 1 and returns [time, batch, class].

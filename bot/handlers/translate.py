@@ -17,11 +17,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
 
 import core
+from core.translit_todo import SCRIPT_HUDUM
 
 from .. import formatting, keyboards, texts
 from ..config import Config
 from ..state import MODES, get_mode
 from ..storage import Storage
+from .hudum import answer_from_hudum
 from .settings import load_fix_letters, load_options, load_punctuation, load_show_time
 
 log = logging.getLogger(__name__)
@@ -183,7 +185,10 @@ async def unknown_command(message: Message) -> None:
 async def any_text(
     message: Message, state: FSMContext, storage: Storage, config: Config
 ) -> None:
-    """Любой обычный текст — обрабатываем в текущем режиме."""
+    """Худум переводим в тодо, для остального действует выбранный режим."""
+    if core.detect_script(message.text) == SCRIPT_HUDUM:
+        await answer_from_hudum(message, message.text, detected=True)
+        return
     mode = await get_mode(state, storage)
     await handle_text(message, message.text, mode, storage, config)
 
