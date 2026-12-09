@@ -16,6 +16,9 @@
   приблизительный и может сохранять конструкции исходного языка.
 - **Монгольская кириллица → худум.** Gege работает локально. Слово
   остаётся на кириллице, если движок нашёл только угадывание по буквам.
+  В готовом файле собраны правила Gege под MIT и пары Eck и Mazaalai
+  под CC0. Два словарных набора Gege с отдельными условиями в сборку
+  не входят.
   [Gege converter](https://github.com/gege-mn/gege-converter).
 
 ## Сборка словаря
@@ -29,3 +32,18 @@ python -m tools.build_hudum_khalkha /путь/к/mongolian-datasets model/hudum_
 
 Первая колонка — ключ на худуме, остальные — варианты на кириллице.
 Используются только Unicode-колонки источников.
+
+## Пересборка конвертера монгольской кириллицы
+
+Для работы используется готовый `tools/khalkha/convert.bundle.mjs`.
+Пакеты npm нужны только при пересборке этого файла.
+
+```bash
+npm ci --prefix tools/khalkha --ignore-scripts
+python -m tools.build_hudum_khalkha /путь/к/mongolian-datasets model/hudum_khalkha.tsv.gz \
+  --forward-json /tmp/todorxoi-khalkha-forward.json
+node tools/khalkha/build.mjs /tmp/todorxoi-khalkha-forward.json tools/khalkha/convert.bundle.mjs
+```
+
+[Лицензия MIT](../tools/khalkha/LICENSE.gege) применяется к коду и правилам
+Gege. Данные в сборке происходят из указанных выше словарей CC0.

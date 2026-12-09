@@ -4,5 +4,8 @@
   "dependencies": {
     "@gege-mn/gege-converter": "0.8.2",
     "@gege-mn/mongol-bichig": "0.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }
