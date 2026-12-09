@@ -304,6 +304,12 @@ python -m tests.smoke
 С Docker: `docker compose up -d --build`. Без Docker — в
 `deploy/todorxoi.service` лежит systemd-юнит с инструкцией.
 
+На [Bothost](https://bothost.ru/docs/custom-dockerfile) выберите стек
+**Dockerfile** или включите «Использовать собственный Dockerfile». Он
+запускает Python-бота и устанавливает Node.js для команды
+`/khalkha_to_hudum`. Для запуска Python-файла укажите `main.py` в корне
+репозитория. `DATA_DIR` на Bothost должен указывать на `/app/data`.
+
 Зависимостей мало: образ около 330 МБ, из них примерно 180 МБ —
 onnxruntime и scipy для распознавания фото. Память (замер на macOS):
 ~300 МБ в покое с обеими моделями, пик ~460 МБ, пока читается полная

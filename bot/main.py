@@ -151,8 +151,12 @@ async def main() -> None:
         log.info("бот остановлен")
 
 
-if __name__ == "__main__":
+def run() -> None:
     try:
         asyncio.run(main())
     except (KeyboardInterrupt, SystemExit):
         pass
+
+
+if __name__ == "__main__":
+    run()
