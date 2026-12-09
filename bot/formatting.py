@@ -179,6 +179,11 @@ def render_ocr(res, show_time: bool = True) -> list:
         blocks += _code_blocks(texts.LABEL_TRANSLIT, res.translit_columns)
     label = texts.LABEL_HUDUM if res.script == "hudum" else texts.LABEL_TODO
     blocks += _code_blocks(label, res.columns)
+    if res.script == "hudum":
+        from core.hudum_reading import hudum_to_latin
+
+        blocks += _code_blocks(texts.HUDUM_READING_TITLES["latin"],
+                               [hudum_to_latin(column) for column in res.columns])
     if res.unreadable:
         blocks.append(
             texts.OCR_UNREADABLE.format(cols=columns_word(res.unreadable))

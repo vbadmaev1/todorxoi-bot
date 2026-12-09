@@ -93,7 +93,7 @@ async def handle_text(
     )
 
     with_feedback = target != core.TARGET_TRANSLIT or config.feedback_on_translit
-    markup = keyboards.result_keyboard(request_id, target, with_feedback)
+    markup = keyboards.result_keyboard(request_id, target, with_feedback, with_readings=bool(res.hudum))
 
     show_time = await load_show_time(storage, user.id) if user else True
     if target == core.TARGET_IMAGE:
@@ -187,7 +187,7 @@ async def any_text(
 ) -> None:
     """Худум переводим в тодо, для остального действует выбранный режим."""
     if core.detect_script(message.text) == SCRIPT_HUDUM:
-        await answer_from_hudum(message, message.text, detected=True)
+        await answer_from_hudum(message, message.text, storage, detected=True)
         return
     mode = await get_mode(state, storage)
     await handle_text(message, message.text, mode, storage, config)

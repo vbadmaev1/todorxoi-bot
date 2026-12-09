@@ -1,0 +1,8 @@
+{
+  "name": "todorxoi-khalkha-converter",
+  "private": true,
+  "dependencies": {
+    "@gege-mn/gege-converter": "0.8.2",
+    "@gege-mn/mongol-bichig": "0.4.0"
+  }
+}
