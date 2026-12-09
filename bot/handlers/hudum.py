@@ -11,8 +11,6 @@ from core import MAX_INPUT_CHARS
 from core.hudum import get_converter
 from core.hudum_reading import (
     Reading,
-    hudum_to_kalmyk,
-    hudum_to_khalkha,
     hudum_to_latin,
     khalkha_to_hudum,
     require_hudum,
@@ -23,17 +21,6 @@ from ..formatting import MESSAGE_LIMIT
 from ..storage import Storage
 
 router = Router(name="hudum")
-
-_READING_FUNCTIONS = {
-    "latin": hudum_to_latin,
-    "khalkha": hudum_to_khalkha,
-    "kalmyk": hudum_to_kalmyk,
-}
-_READING_COMMANDS = {
-    "hudum_latin": "latin",
-    "hudum_khalkha": "khalkha",
-    "hudum_kalmyk": "kalmyk",
-}
 
 
 def from_hudum(text: str) -> str:
@@ -57,7 +44,7 @@ async def _send(message: Message, title: str, result: str, filename: str,
     blocks = [title, f"<code>{escape(result)}</code>"]
     document = result
     if latin:
-        label = texts.HUDUM_READING_TITLES["latin"]
+        label = texts.HUDUM_LATIN_TITLE
         blocks.extend((label, f"<code>{escape(latin)}</code>"))
         document += f"\n\n{label}\n{latin}"
     if note:
@@ -73,8 +60,8 @@ async def _send(message: Message, title: str, result: str, filename: str,
         )
 
 
-def _note(reading: Reading, note: str = "") -> str:
-    messages = [note] if note else []
+def _note(reading: Reading) -> str:
+    messages = []
     if reading.unresolved:
         messages.append(texts.HUDUM_UNRESOLVED.format(n=reading.unresolved))
     if reading.ambiguous:
@@ -120,7 +107,8 @@ async def answer_from_hudum(message: Message, text: str, storage: Storage,
     await _send(message, title, result, "todo.txt", latin=latin,
                 markup=keyboards.hudum_readings_keyboard(request_id))
 
-async def _read(message: Message, text: str, target: str) -> None:
+
+async def _read_latin(message: Message, text: str) -> None:
     if not await _check_length(message, text):
         return
     try:
@@ -128,16 +116,12 @@ async def _read(message: Message, text: str, target: str) -> None:
     except ValueError as exc:
         await message.answer(str(exc))
         return
-    value = await asyncio.to_thread(_READING_FUNCTIONS[target], text)
-    reading = Reading(value) if isinstance(value, str) else value
-    note = texts.HUDUM_KALMYK_NOTE if target == "kalmyk" else ""
-    await _send(message, texts.HUDUM_READING_TITLES[target], reading.text,
-                f"{target}.txt", note=_note(reading, note))
+    await _send(message, texts.HUDUM_LATIN_TITLE, hudum_to_latin(text), "latin.txt")
 
 
-@router.message(Command(*_READING_COMMANDS))
+@router.message(Command("hudum_latin"))
 async def cmd_read_hudum(message: Message, command: CommandObject) -> None:
-    await _read(message, _command_text(message, command), _READING_COMMANDS[command.command])
+    await _read_latin(message, _command_text(message, command))
 
 
 @router.message(Command("khalkha_to_hudum"))
@@ -170,7 +154,10 @@ async def read_hudum_result(callback: CallbackQuery, storage: Storage) -> None:
     except ValueError:
         await callback.answer()
         return
-    if target not in _READING_FUNCTIONS or not isinstance(callback.message, Message):
+    if target in ("khalkha", "kalmyk"):
+        await callback.answer(texts.HUDUM_READING_DISABLED, show_alert=True)
+        return
+    if target != "latin" or not isinstance(callback.message, Message):
         await callback.answer()
         return
     row = await storage.get_request(request_id)
@@ -178,4 +165,4 @@ async def read_hudum_result(callback: CallbackQuery, storage: Storage) -> None:
         await callback.answer(texts.UNKNOWN_REQUEST, show_alert=True)
         return
     await callback.answer()
-    await _read(callback.message, row["hudum"], target)
+    await _read_latin(callback.message, row["hudum"])

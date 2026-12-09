@@ -50,11 +50,10 @@ def main_menu() -> ReplyKeyboardMarkup:
 
 
 def hudum_readings_keyboard(request_id: int):
-    buttons = [
-        InlineKeyboardButton(text=title, callback_data=f"{CB_HUDUM_READING}:{target}:{request_id}")
-        for target, title in texts.HUDUM_READING_BUTTONS.items()
-    ]
-    return InlineKeyboardMarkup(inline_keyboard=[[buttons[0]], buttons[1:]])
+    button = InlineKeyboardButton(
+        text=texts.BTN_HUDUM_LATIN, callback_data=f"{CB_HUDUM_READING}:latin:{request_id}"
+    )
+    return InlineKeyboardMarkup(inline_keyboard=[[button]])
 
 
 def result_keyboard(request_id: int, target: str, with_feedback: bool = True, *,
