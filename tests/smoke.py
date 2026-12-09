@@ -713,7 +713,34 @@ async def main():
           "детектор отличает буквы худум от общих букв и знаков")
     await dp.feed_update(bot, msg("/from_hudum ᠭᠡᠷ"))
     _, answer = session.last("SendMessage")
-    check("<code>ᡎᡄᠷ</code>" in answer.text, "/from_hudum ᠭᠡᠷ → ᡎᡄᠷ")
+    check("<code>ᡎᡄᠷ</code>" in answer.text and "<code>ger</code>" in answer.text,
+          "/from_hudum показывает тодо и латинское чтение")
+    hudum_id = max_request_id(storage)
+    await dp.feed_update(bot, cb(f"hudum_read:khalkha:{hudum_id}"))
+    _, answer = session.last("SendMessage")
+    check("<code>гэр</code>" in answer.text, "кнопка читает исходный худум по-халхасски")
+    await dp.feed_update(bot, msg("/hudum_latin ᠮᠣᠩᠭᠣᠯ ᠪᠢᠴᠢᠭ ᠬᠦᠮᠦᠨ"))
+    _, answer = session.last("SendMessage")
+    check("<code>mongγol bičig kümün</code>" in answer.text,
+          "латиница худума различает чтение q/k и γ/g")
+    await dp.feed_update(bot, msg("/hudum_khalkha ᠬᠦᠮᠦᠨ ᠩᠩᠩ"))
+    _, answer = session.last("SendMessage")
+    check("<code>хүн ᠩᠩᠩ</code>" in answer.text
+          and "Форм с несколькими вариантами: 1." in answer.text
+          and "Без преобразования осталось форм: 1." in answer.text,
+          "халхасское чтение отмечает неоднозначные и неизвестные формы")
+    await dp.feed_update(bot, msg("/hudum_kalmyk ᠬᠦᠮᠦᠨ"))
+    _, answer = session.last("SendMessage")
+    check("<code>Күн</code>" in answer.text and "Приблизительное" in answer.text,
+          "калмыцкое чтение использует тодо и помечается как приблизительное")
+    await dp.feed_update(bot, msg("/khalkha_to_hudum Хүн хотоос ирсэн."))
+    _, answer = session.last("SendMessage")
+    check("<code>ᠬᠦᠮᠦᠨ ᠬᠣᠲᠠ\u180eᠠᠴᠠ ᠢᠷᠡᠭᠰᠡᠨ.</code>" in answer.text,
+          "монгольская кириллица преобразуется в худум с суффиксами")
+    await dp.feed_update(bot, msg("/khalkha_to_hudum фжфжффы"))
+    _, answer = session.last("SendMessage")
+    check("<code>фжфжффы</code>" in answer.text and answer.reply_markup is None,
+          "неизвестное монгольское слово сохраняется без угадывания по буквам")
     await dp.feed_update(bot, msg("/translit"))
     check("inline_query" in dp.resolve_used_update_types(),
           "polling получает inline-запросы")
@@ -926,6 +953,13 @@ async def _check_ocr(dp, bot, session, storage):
           "автоопределение распознаёт и сохраняет худум с обычного фото")
     buttons = [b.text for row in m.reply_markup.inline_keyboard for b in row] if m.reply_markup else []
     check("→ Худум бичик" not in buttons, "под худумом не предлагается переход в худум")
+    body = getattr(m, "caption", None) or getattr(m, "text", None) or ""
+    check("Латиница худума" in body and "→ Халхасская кириллица" in buttons,
+          "в ответе на худум OCR есть латиница и кнопка халхасского чтения")
+    await dp.feed_update(bot, cb(f"hudum_read:latin:{row['id']}"))
+    _, answer = session.last("SendMessage")
+    check("Латиница худума" in answer.text and "mongγol" in answer.text,
+          "кнопка под фото читает сохранённый результат OCR")
 
     framed = ocr.recognize(png, overlay=False, punctuation="frame")
     check(framed.todo.startswith("\u1800") and framed.todo.endswith("\u1805"),

@@ -144,7 +144,9 @@ async def read_image(
         ok=True,
         **base,
     )
-    markup = keyboards.result_keyboard(request_id, TARGET_OCR, with_hudum=res.script == "todo")
+    markup = keyboards.result_keyboard(
+        request_id, TARGET_OCR, with_hudum=res.script == "todo", with_readings=bool(res.hudum)
+    )
     show_time = await load_show_time(storage, user.id) if user else True
     await _answer(message, res, markup, show_time)
 

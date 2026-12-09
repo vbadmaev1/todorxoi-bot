@@ -28,6 +28,7 @@ from . import texts
 
 CB_FEEDBACK = "fb"
 CB_CONVERT = "conv"
+CB_HUDUM_READING = "hudum_read"
 CB_SETTINGS = "set"
 
 # подписи живут в texts.py; здесь — для старых импортов keyboards.*_LABELS
@@ -48,7 +49,16 @@ def main_menu() -> ReplyKeyboardMarkup:
     )
 
 
-def result_keyboard(request_id: int, target: str, with_feedback: bool = True, *, with_hudum: bool = True):
+def hudum_readings_keyboard(request_id: int):
+    buttons = [
+        InlineKeyboardButton(text=title, callback_data=f"{CB_HUDUM_READING}:{target}:{request_id}")
+        for target, title in texts.HUDUM_READING_BUTTONS.items()
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=[[buttons[0]], buttons[1:]])
+
+
+def result_keyboard(request_id: int, target: str, with_feedback: bool = True, *,
+                    with_hudum: bool = True, with_readings: bool = False):
     """Кнопки под результатом: продолжить конвертацию + оценка."""
     rows = []
 
@@ -86,6 +96,9 @@ def result_keyboard(request_id: int, target: str, with_feedback: bool = True, *,
                 text=texts.BTN_TO_HUDUM, callback_data=f"{CB_CONVERT}:hudum:{request_id}"
             )
         ])
+
+    if with_readings:
+        rows.extend(hudum_readings_keyboard(request_id).inline_keyboard)
 
     if with_feedback:
         rows.append(
