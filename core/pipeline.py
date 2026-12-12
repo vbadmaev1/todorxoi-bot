@@ -178,7 +178,7 @@ def _check_input(text: str) -> str:
     return text
 
 
-def _to_translit(text: str, script: str, res: Result, fix_letters: bool = False) -> str:
+def _to_translit_base(text: str, script: str, res: Result, fix_letters: bool = False) -> str:
     """Приводит любой вход к транслитерации проекта."""
     if script == SCRIPT_CYRILLIC and res.language:
         # Русский текст или имя: калмыцкая модель тут только портит слова,
@@ -216,6 +216,27 @@ def _to_translit(text: str, script: str, res: Result, fix_letters: bool = False)
         "транслитерацию на латинице или тодо бичик."
     )
 
+
+
+def _to_translit(text: str, script: str, res: Result, fix_letters: bool = False) -> str:
+    from .buddhist_mantras import find_mantras
+
+    matches = find_mantras(text) if script in (SCRIPT_CYRILLIC, SCRIPT_TRANSLIT) else []
+    if not matches:
+        return _to_translit_base(text, script, res, fix_letters)
+    parts, end = [], 0
+    for start, stop, latin, _ in matches:
+        if text[end:start]:
+            parts.append(_to_translit_base(text[end:start], script, res, fix_letters))
+        parts.append(latin)
+        end = stop
+    if text[end:]:
+        parts.append(_to_translit_base(text[end:], script, res, fix_letters))
+    return ''.join(parts)
+
+def _mantra_to_todo(text: str) -> str:
+    from .buddhist_mantras import convert_translit
+    return convert_translit(text, translit_to_todo)
 
 def _to_cyrillic(translit: str, res: Result) -> Optional[str]:
     t0 = time.perf_counter()
@@ -330,7 +351,7 @@ def process(
         else:
             res.translit = _to_translit(text, script, res, fix_letters)
             t0 = time.perf_counter()
-            res.todo = apply_punctuation(translit_to_todo(res.translit), punctuation)
+            res.todo = apply_punctuation(_mantra_to_todo(res.translit), punctuation)
             res.steps_ms["translit→тодо"] = (time.perf_counter() - t0) * 1000
 
         if target == TARGET_HUDUM:
@@ -345,6 +366,10 @@ def process(
             res.steps_ms["тодо→худум"] = (time.perf_counter() - t0) * 1000
 
     elif target == TARGET_IMAGE:
+        from .buddhist_mantras import find_mantras
+        if find_mantras(text) and opts.uses_rules:
+            opts = dataclasses.replace(opts, font=DEFAULT_FONT)
+            res.font_switched = True
         if res.language and opts.uses_rules:
             # Шрифты Оргаева рисуют калмыцкую запись по правилам, на русских
             # словах они ошибаются — берём классический юникодный.
@@ -374,7 +399,7 @@ def process(
         else:
             res.translit = _to_translit(text, script, res, fix_letters)
             t0 = time.perf_counter()
-            res.todo = translit_to_todo(res.translit)
+            res.todo = _mantra_to_todo(res.translit)
             res.steps_ms["translit→тодо"] = (time.perf_counter() - t0) * 1000
         # Что уедет в шрифт, зависит от выбранного:
         #   universal — юникод тодо бичиг;
