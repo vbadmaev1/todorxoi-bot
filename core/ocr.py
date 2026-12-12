@@ -47,6 +47,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .punctuation import DEFAULT_PUNCT, apply_punctuation
 from .translit_todo import normalize_ocr, todo_to_translit
+from .galik_ocr import galik_to_translit, has_galik, normalize_galik_ocr
 
 log = logging.getLogger(__name__)
 
@@ -162,7 +163,7 @@ _MARKS = re.compile("[\u180b-\u180f\u1820-\u18aa]")              # буквы и
 def _drop_vowelless(match) -> str:
     word = match.group()
     letters = _LETTER.findall(word)
-    if not letters or len(letters) > 2 or any(ch in _TODO_VOWELS for ch in letters):
+    if has_galik(word) or not letters or len(letters) > 2 or any(ch in _TODO_VOWELS for ch in letters):
         return word
     return _MARKS.sub("", word)
 
@@ -183,7 +184,7 @@ def tidy(text: str) -> str:
 # одно кириллическое слово, решает уже не OCR. В тодо бичиг узкий пробел
 # остаётся: там он виден только как чуть меньший промежуток.
 def to_translit(todo: str) -> str:
-    return todo_to_translit(todo.replace(" ", " ")).translate(_PUNCT_TO_LATIN)
+    return galik_to_translit(todo.replace(" ", " ")).translate(_PUNCT_TO_LATIN)
 
 
 def to_cyrillic_columns(translit: list) -> list:
@@ -738,10 +739,11 @@ def recognize(
     script = dbg.get("script", script)
     translit, cyrillic = [], []
     if script == "todo":
-        todo = drop_leading_birga(todo)
+        if "᠀" not in _load_ocr_model("todo").chars:
+            todo = drop_leading_birga(todo)
         t0 = time.perf_counter()
         # Число строк сохраняем для нумерации рамок.
-        todo = apply_punctuation(normalize_ocr("\n".join(todo)), punctuation).split("\n")
+        todo = apply_punctuation(normalize_galik_ocr("\n".join(todo)), punctuation).split("\n")
         translit = [to_translit(t) for t in todo]
         steps["транслитерация"] = (time.perf_counter() - t0) * 1000
 
