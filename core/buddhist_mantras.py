@@ -4,17 +4,17 @@ import unicodedata
 
 SEP = r'[^\S\r\n\v\f]*[-‑–]?[^\S\r\n\v\f]*'
 OM = r'(?:ом|оṃ|oṃ|om|о|ум)'
-HUM = r'(?:хумм?|хунг|һум|һунг|хумг|hum|hung|huṃ|hūṃ|ʰ:uṃ)'
+HUM = r'(?:хумм?|хунг|һум|һунг|хумг|hum|hung|huṃ|hūṃ|ʰ:uṃ|ʰ:üṁ)'
 END = r'(?:сваха|сваһа|соо?ха|соо?һа|сууха|сууха|svāhā|svaha|soha|sṽ'+SEP+r'ʰá:)'
 def form(*parts):
     return re.compile(r'(?<![\w])' + SEP.join(parts) + r'(?![\w])', re.I)
 
-MANI_LAT = 'oṃ má ṇi pād me ʰ:uṃ'
+MANI_LAT = 'oṃ má ṇi pad me ʰ:üṁ'
 TARA_LAT = 'oṃ dara düd dara dürü sṽ ʰá:'
 AH_LAT = 'oṃ a ʰ:uṃ'
 VAJRA_LAT = 'oṃ vaẑra pā ṇi ʰ:uṃ pad'
 FORMS = [
- (form(OM,r'(?:ма'+SEP+r'ни|маани|ma'+SEP+r'ni|maṇi|má'+SEP+r'ṇi)',r'(?:пад'+SEP+r'м[еэа]|бад'+SEP+r'м[еэа]|pad'+SEP+r'me|pād'+SEP+r'me)',HUM),MANI_LAT,'ᢀᡆ ᡏᠠ᠋ ᢏᡅ ᡌᠠᡃᡑ ᡏᡄ ᢀᠾᡃᡇ'),
+ (form(OM,r'(?:ма'+SEP+r'ни|маани|ma'+SEP+r'ni|maṇi|má'+SEP+r'ṇi)',r'(?:пад'+SEP+r'м[еэа]|бад'+SEP+r'м[еэа]|pad'+SEP+r'me|pād'+SEP+r'me)',HUM),MANI_LAT,'ᢀᡆ ᡏᠠ᠋ ᢏᡅ ᡌᠠᡑ ᡏᡄ ᢀᠾᡃᡉ'),
  (form(OM,r'(?:таре|tare|tāre|даре|дәри|дара|dara)',r'(?:тут'+SEP+r'таре|тутаре|ту'+SEP+r'таре|tut'+SEP+r'tare|tuttāre|tutare|дүд'+SEP+r'дара|дуд'+SEP+r'дара|düd'+SEP+r'dara)',r'(?:(?:туре|ture|дүрү|дуру|dürü)'+SEP+r')?'+END),TARA_LAT,'ᢀᡆ ᡑᠠᠷᠠ ᡑᡉᡑ ᡑᠠᠷᠠ ᡑᡉᠷᡉ ᠰᢦ ᠾᠠ᠋ᡃ'),
  (form(OM,r'(?:ваджра|ваҗра|ваҗир|ваҗр|ваджр|vajra|vaẑra)',r'(?:па'+SEP+r'ни|пани|pā'+SEP+r'ṇi|pani|paṇi)',HUM,r'(?:пад|пхат|фат|phat|phaṭ|pad)'),VAJRA_LAT,'ᢀᡆ ᡖᠠᡜᠷᠠ ᡌᠠᡃ ᢏᡅ ᢀᠾᡃᡇ ᡌᠠᡑ'),
  (form(OM,r'(?:а|ах|a|ah)',HUM),AH_LAT,'ᢀᡆ ᠠ ᢀᠾᡃᡇ'),
