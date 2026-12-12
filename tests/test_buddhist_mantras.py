@@ -17,6 +17,11 @@ class Mantras(unittest.TestCase):
      self.assertEqual(find_mantras(latin)[0][2],latin)
      self.assertEqual(process(text,TARGET_TODO).todo,m[0][3])
      self.assertEqual(process(text,TARGET_TRANSLIT).translit,latin)
+ def test_user_corrected_mantra(self):
+  for text in ['ом мани падме хунг', 'oṃ má ṇi pad me ʰ:üṁ']:
+   res=process(text,TARGET_TODO)
+   self.assertEqual(res.translit,'oṃ má ṇi pad me ʰ:üṁ')
+   self.assertEqual(res.todo,'ᢀᡆ ᡏᠠ᠋ ᢏᡅ ᡌᠠᡑ ᡏᡄ ᢀᠾᡃᡉ')
  def test_boundaries(self):
   for text in ['домахум','ом а хуммер','ом ваджра пани хум','ом таре туттаре']:
    self.assertEqual(find_mantras(text),[],text)
