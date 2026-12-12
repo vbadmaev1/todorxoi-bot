@@ -47,6 +47,7 @@ def _read_word(word, interpret_fvs):
  return value
 
 def galik_to_translit(text):
+ if not has_galik(text):return todo_to_translit(text)
  # FVS1 is also used by ordinary Todo; interpret it as an accent only in a
  # line that contains an actual galik, otherwise keep existing behaviour.
  parts=[]

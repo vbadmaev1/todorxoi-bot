@@ -192,8 +192,10 @@ def _to_translit_base(text: str, script: str, res: Result, fix_letters: bool = F
     if script == SCRIPT_TRANSLIT:
         return text
     if script == SCRIPT_TODO:
+        from .galik_ocr import galik_to_translit
+
         t0 = time.perf_counter()
-        out = todo_to_translit(text)
+        out = galik_to_translit(text)
         res.steps_ms["todo→translit"] = (time.perf_counter() - t0) * 1000
         return out
     if script == SCRIPT_CYRILLIC:

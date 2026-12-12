@@ -97,9 +97,33 @@ def lines_to_cyrillic(lines: List[str]) -> List[str]:
     seg = segmenter.get_model()
     model = get_model()
     out = []
+    from .buddhist_cyrillic import find_buddhist_cyrillic
+
+    def ordinary(text):
+        if not text.strip():
+            return text
+        left = len(text) - len(text.lstrip())
+        right = len(text) - len(text.rstrip())
+        body = text[left:len(text)-right if right else len(text)]
+        # Preserve punctuation next to an already converted phrase.
+        prefix = re.match(r"^[,.;:!?()«»]+[ \t]*", body)
+        punct = prefix.group() if prefix else ""
+        body = body[len(punct):]
+        parts = [model.translate_word(w) for w in windows(seg.segment(body))] if body else []
+        return text[:left] + punct + _tidy(" ".join(p for p in parts if p)) + (text[len(text)-right:] if right else "")
+
     for line in lines:
-        parts = [model.translate_word(w) for w in windows(seg.segment(line))]
-        out.append(_tidy(" ".join(p for p in parts if p)))
+        matches = find_buddhist_cyrillic(line)
+        if not matches:
+            parts = [model.translate_word(w) for w in windows(seg.segment(line))]
+            out.append(_tidy(" ".join(p for p in parts if p)))
+            continue
+        parts, end = [], 0
+        for start, stop, word in matches:
+            parts.extend((ordinary(line[end:start]), word))
+            end = stop
+        parts.append(ordinary(line[end:]))
+        out.append(_tidy("".join(parts)))
     return out
 
 
