@@ -28,7 +28,7 @@ def answer(text):
             label += f" → {escape(item.base)} (возможная основа)"
         if item.translation:
             gloss = escape(_short(item.translation, 90 if split else 240))
-            lines.append(f"{label} — {gloss} <i>({escape(item.source)})</i>")
+            lines.append(f"{label} — {gloss}")
         else:
             lines.append(f"{label} — перевода нет")
 
