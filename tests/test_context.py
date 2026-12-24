@@ -27,6 +27,13 @@ class ContextSearch(unittest.TestCase):
         self.assertIn("нет примеров", answer("җҗҗҗҗ"))
         self.assertNotIn("→ би ", answer("би"))
 
+    def test_translation_without_source_labels(self):
+        for query in ("чон", "сән күн", "цагт", "улан һол"):
+            translation, examples = answer(query).split("<b>В текстах</b>")
+            for meaning in search(query)[0]:
+                self.assertNotIn(meaning.source, translation)
+            self.assertIn("<i>— ", examples)
+
     def test_invalid_queries(self):
         for text in ("", "???", "123", "test", "гер <b>", "а " * 7, "а" * 121):
             with self.subTest(text=text), self.assertRaises(ValueError):
