@@ -227,6 +227,11 @@ async def main():
     await dp.feed_update(bot, msg("/context сән күн"))
     _, m = session.last("SendMessage")
     check("по словам" in m.text and "<b>сән күн</b>" in m.text.lower(), "поиск фразы")
+    expected = m.text
+    for query in ("/context сян кюн", "сян кюн"):
+        await dp.feed_update(bot, msg(query))
+        _, m = session.last("SendMessage")
+        check(m.text == expected, f"автоматическое восстановление букв в поиске: {query}")
     await dp.feed_update(bot, msg("/translit"))
 
     # /jangar: без JANGAR_URL — «не подключено»; с адресом — кнопка мини-приложения, «/jangar 5» — сразу песнь

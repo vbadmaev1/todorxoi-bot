@@ -34,6 +34,26 @@ class ContextSearch(unittest.TestCase):
                 self.assertNotIn(meaning.source, translation)
             self.assertIn("<i>— ", examples)
 
+    def test_automatic_letters(self):
+        for typed, expected in (("кюн", "күн"), ("Сян кюн", "Сән күн"),
+                                ("сән кюн", "сән күн"), ("Джангр", "Җаңһр"),
+                                ("hазр", "һазр"), ("бяядл", "бәәдл")):
+            with self.subTest(typed=typed):
+                meanings, examples = search(typed)
+                self.assertEqual([m.word for m in meanings], expected.lower().split())
+                self.assertTrue(examples)
+                self.assertEqual(answer(typed), answer(expected))
+
+    def test_respect_automatic_detector(self):
+        # /fix would force гар → һар here. The automatic detector leaves it alone.
+        meanings, _ = search("сән гар")
+        self.assertEqual(list(dict.fromkeys(m.word for m in meanings)), ["сән", "гар"])
+
+    def test_missing_correction_dictionary(self):
+        with patch("core.fix_letters.fix_text", side_effect=FileNotFoundError), \
+                self.assertLogs("core.context_search", "ERROR"):
+            self.assertIn("волк", answer("чон"))
+
     def test_invalid_queries(self):
         for text in ("", "???", "123", "test", "гер <b>", "а " * 7, "а" * 121):
             with self.subTest(text=text), self.assertRaises(ValueError):

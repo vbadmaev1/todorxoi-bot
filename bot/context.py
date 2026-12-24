@@ -2,6 +2,7 @@
 from html import escape
 
 from core.context_search import search, words
+from core.fix_letters import normalize_lookalikes
 
 
 def _short(text, size):
@@ -17,7 +18,7 @@ def answer(text):
     except ValueError as exc:
         return str(exc)
 
-    split = len(words(text)) > 1 and " " not in meanings[0].word
+    split = len(words(normalize_lookalikes(text))) > 1 and " " not in meanings[0].word
     heading = "Перевод по словам" if split else "Перевод"
     if " " in meanings[0].word:
         heading = "Перевод в «Джангаре»"
