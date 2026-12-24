@@ -1,4 +1,5 @@
 """Read-only Kalmyk concordance. The index is built offline by tools/build_context.py."""
+import logging
 import re
 import sqlite3
 import unicodedata
@@ -6,6 +7,9 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import fix_letters
+
+log = logging.getLogger(__name__)
 INDEX = Path(__file__).resolve().parents[1] / "assets/context.db"
 WORD = re.compile(r"[а-яёәөүһҗң]+", re.I)
 MAX_WORDS = 6
@@ -95,10 +99,16 @@ def _examples(db, query, limit):
 
 
 def search(text, path=INDEX):
-    text = unicodedata.normalize("NFC", text)
+    text = fix_letters.normalize_lookalikes(text)
     query = words(text)
     if not 1 <= len(query) <= MAX_WORDS or len(text) > 120 or re.search(
             r"[^а-яёәөүһҗң\s.,!?…«»“”\"'—–-]", text, re.I):
         raise ValueError("Введите от 1 до 6 слов калмыцкой кириллицей, например «сән күн».")
+    # Correct the whole phrase once, so both lookups use the same spelling.
+    # Let the automatic detector decide whether to change anything.
+    try:
+        query = words(fix_letters.fix_text(text).text)
+    except OSError:
+        log.exception("Словарь исправлений недоступен, ищем исходный текст")
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         return _translate(db, query), _examples(db, query, 3)
