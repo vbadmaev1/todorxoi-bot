@@ -223,7 +223,7 @@ async def main():
     check("сән күн" in m.text, "кнопка поиска показывает пример")
     await dp.feed_update(bot, msg("чон"))
     _, m = session.last("SendMessage")
-    check("волк" in m.text and "Сказка" in m.text, "поиск по следующему сообщению")
+    check("волк" in m.text and m.text.count("<i>— ") == 3, "поиск по следующему сообщению")
     await dp.feed_update(bot, msg("/context сән күн"))
     _, m = session.last("SendMessage")
     check("по словам" in m.text and "<b>сән күн</b>" in m.text.lower(), "поиск фразы")

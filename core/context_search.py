@@ -1,5 +1,6 @@
 """Read-only Kalmyk concordance. The index is built offline by tools/build_context.py."""
 import logging
+import os
 import re
 import sqlite3
 import unicodedata
@@ -66,39 +67,49 @@ def _examples(db, query, limit):
     # Both FTS phrases have exactly one token per original word. Keep positions
     # aligned to highlight the actual inflected form, even for multi-word queries.
     bases = [_base(db, w) for w in query]
-    match = 'surface:"' + " ".join(query) + '" OR roots:"' + " ".join(bases) + '"'
-    rows = db.execute("""
-        SELECT surface, roots, body, title, location, press FROM quotes
-        WHERE quotes MATCH ? ORDER BY press, quality, rowid
-    """, (match,))
-    groups = {}
-    for surface, roots, body, title, location, press in rows:
-        positions = list(WORD.finditer(body))
-        original = surface.split()
-        for variant, (tokens, target) in enumerate(((original, query), (roots.split(), bases))):
-            i = next((i for i in range(len(tokens) - len(target) + 1)
-                      if tokens[i:i+len(target)] == target
-                      and (len(query) == 1 or any(a == b for a, b in zip(original[i:], query)))), None)
-            if i is not None:
-                start, end = positions[i].start(), positions[i+len(target)-1].end()
-                source = " · ".join(filter(None, (title, location)))
-                example = Example(body, source, start, end, bool(variant))
-                groups.setdefault((press, variant), {}).setdefault(title, []).append(example)
-                break
-    # Exhaust non-press sources first. Within a tier, rotate works before repeats.
     result = []
-    for key in sorted(groups):
-        buckets = list(groups[key].values())
-        for depth in range(limit):
-            for bucket in buckets:
-                if depth < len(bucket):
-                    result.append(bucket[depth])
-                    if len(result) == limit:
-                        return result
+    for press in (0, 1):
+        for column, target in (("surface", query), ("roots", bases)):
+            match = column + ':"' + " ".join(target) + '"'
+            rows = db.execute("""
+                SELECT surface, roots, body, title, location FROM quotes
+                WHERE quotes MATCH ? AND press=? ORDER BY quality, rowid
+            """, (match, press))
+            # Read best matches first. Stop once we have enough distinct works.
+            buckets = {}
+            remaining = limit - len(result)
+            for surface, roots, body, title, location in rows:
+                original = surface.split()
+                variant = column == "roots"
+                if variant and (" " + " ".join(query) + " ") in (" " + surface + " "):
+                    continue  # previously ranked as an exact match
+                tokens = roots.split() if variant else original
+                for i in range(len(tokens) - len(target) + 1):
+                    if tokens[i:i+len(target)] != target:
+                        continue
+                    if variant and len(query) > 1 and not any(
+                            a == b for a, b in zip(original[i:], query)):
+                        continue
+                    positions = list(WORD.finditer(body))
+                    start = positions[i].start()
+                    end = positions[i+len(target)-1].end()
+                    source = " · ".join(filter(None, (title, location)))
+                    buckets.setdefault(title, []).append(Example(body, source, start, end, variant))
+                    break
+                if len(buckets) >= remaining:
+                    break
+            for depth in range(remaining):
+                for bucket in buckets.values():
+                    if depth < len(bucket):
+                        result.append(bucket[depth])
+                        if len(result) == limit:
+                            return result
     return result
 
 
-def search(text, path=INDEX):
+def search(text, path=None):
+    if path is None:
+        path = Path(os.environ.get("CONTEXT_INDEX") or INDEX).expanduser().resolve()
     text = fix_letters.normalize_lookalikes(text)
     query = words(text)
     if not 1 <= len(query) <= MAX_WORDS or len(text) > 120 or re.search(
