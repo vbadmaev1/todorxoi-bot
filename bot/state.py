@@ -7,7 +7,7 @@ from aiogram.fsm.state import State, StatesGroup
 from .storage import Storage
 
 DEFAULT_MODE = "translit"
-MODES = ("translit", "todo", "hudum", "image", "fix")
+MODES = ("translit", "todo", "hudum", "image", "fix", "context")
 
 
 class Feedback(StatesGroup):
