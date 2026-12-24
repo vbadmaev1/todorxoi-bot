@@ -217,6 +217,18 @@ async def main():
     _, m = session.last("SendMessage")
     check("Как пользоваться" in m.text, "/help описывает логику")
 
+    check("🔎 Слово в контексте" in menu and "/context" in m.text, "поиск в меню и помощи")
+    await dp.feed_update(bot, msg("🔎 Слово в контексте"))
+    _, m = session.last("SendMessage")
+    check("сән күн" in m.text, "кнопка поиска показывает пример")
+    await dp.feed_update(bot, msg("чон"))
+    _, m = session.last("SendMessage")
+    check("волк" in m.text and "Сказка" in m.text, "поиск по следующему сообщению")
+    await dp.feed_update(bot, msg("/context сән күн"))
+    _, m = session.last("SendMessage")
+    check("по словам" in m.text and "<b>сән күн</b>" in m.text.lower(), "поиск фразы")
+    await dp.feed_update(bot, msg("/translit"))
+
     # /jangar: без JANGAR_URL — «не подключено»; с адресом — кнопка мини-приложения, «/jangar 5» — сразу песнь
     await dp.feed_update(bot, msg("/jangar"))
     _, m = session.last("SendMessage")
@@ -388,11 +400,11 @@ async def main():
     # (крючок вправо); после круглых (b, k перед твёрдой гласной) хвост
     # влево, «а»+«Ьә»; ī, ē и «ā» после гласной не меняются
     check(translit_to_font("bag\u0101") == "БаГӘ",
-          f"конечное ā после некруглой: {translit_to_font('bag\u0101')}")
+          f"конечное ā после некруглой: {translit_to_font('bagā')}")
     check(translit_to_font("b\u0101") == "БаЬә" and translit_to_font("balb\u0101") == "БалБаЬә",
           "ā после b — хвост влево")
     check(translit_to_font("tak\u0101") == "та_ЖаЬә",
-          f"ā после k — хвост влево: {translit_to_font('tak\u0101')}")
+          f"ā после k — хвост влево: {translit_to_font('takā')}")
     check(translit_to_font("bag\u012b") == "БаГыьә" and translit_to_font("bag\u0113") == "БаГЭь",
           "ī и ē на конце не тронуты")
     # запись у семейства общая, поэтому каждый шрифт должен нарисовать её

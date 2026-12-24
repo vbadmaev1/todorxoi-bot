@@ -66,9 +66,18 @@ async def _switch(
         await handle_text(message, payload.strip(), mode, storage, config)
         return
     await message.answer(
-        texts.MODE_SWITCHED.format(mode=texts.MODE_TITLES[mode]),
+        texts.CONTEXT_PROMPT if mode == "context" else texts.MODE_SWITCHED.format(mode=texts.MODE_TITLES[mode]),
         reply_markup=keyboards.main_menu(),
     )
+
+
+@router.message(Command("context"))
+@router.message(F.text == texts.BTN_CONTEXT)
+async def cmd_context(
+    message: Message, state: FSMContext, storage: Storage, config: Config,
+    command: Optional[CommandObject] = None,
+) -> None:
+    await _switch(message, state, "context", command.args if command else None, storage, config)
 
 
 @router.message(Command("translit"))

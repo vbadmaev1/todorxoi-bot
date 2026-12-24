@@ -19,7 +19,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 import core
 from core.translit_todo import SCRIPT_HUDUM
 
-from .. import formatting, keyboards, texts
+from .. import context, formatting, keyboards, texts
 from ..config import Config
 from ..state import MODES, get_mode
 from ..storage import Storage
@@ -45,6 +45,10 @@ async def handle_text(
 
     user передаётся явно, когда запрос пришёл нажатием inline-кнопки:
     у message в этом случае from_user — сам бот, а не человек."""
+    if target == "context":
+        await message.answer(await asyncio.to_thread(context.answer, text))
+        return
+
     action = ChatAction.UPLOAD_PHOTO if target == core.TARGET_IMAGE else ChatAction.TYPING
     await message.bot.send_chat_action(message.chat.id, action)
 

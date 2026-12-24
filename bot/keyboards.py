@@ -43,6 +43,7 @@ def main_menu() -> ReplyKeyboardMarkup:
             [KeyboardButton(text=texts.BTN_TRANSLIT), KeyboardButton(text=texts.BTN_FIX)],
             [KeyboardButton(text=texts.BTN_TODO), KeyboardButton(text=texts.BTN_HUDUM)],
             [KeyboardButton(text=texts.BTN_IMAGE), KeyboardButton(text=texts.BTN_HELP)],
+            [KeyboardButton(text=texts.BTN_CONTEXT)],
         ],
         resize_keyboard=True,
         input_field_placeholder=texts.MENU_PLACEHOLDER,

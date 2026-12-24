@@ -1,0 +1,57 @@
+import sqlite3
+import unittest
+from contextlib import closing
+from unittest.mock import patch
+
+from bot.context import answer
+from core.context_search import Example, Meaning, _examples, search
+from tools.build_context import SCHEMA
+
+
+class ContextSearch(unittest.TestCase):
+    def test_phrase_or_components(self):
+        translations, _ = search("Улан һол")
+        self.assertEqual(len(translations), 1)
+        self.assertIn("Тодаева", translations[0].source)
+        translations, examples = search("«СӘН  КҮН»")
+        self.assertEqual([x.word for x in translations], ["сән", "күн"])
+        self.assertTrue(examples)
+        for example in examples:
+            self.assertEqual(example.text[example.start:example.end].lower(), "сән күн")
+            self.assertTrue(example.source)
+
+    def test_corpus_and_dictionary(self):
+        self.assertIn("волк", answer("чон"))
+        self.assertIn("возможная основа", answer("цагт"))
+        self.assertIn("время", answer("цагт"))
+        self.assertIn("нет примеров", answer("җҗҗҗҗ"))
+        self.assertNotIn("→ би ", answer("би"))
+
+    def test_invalid_queries(self):
+        for text in ("", "???", "123", "test", "гер <b>", "а " * 7, "а" * 121):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                search(text)
+
+    def test_source_rotation_and_press_last(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(SCHEMA)
+            db.execute("INSERT INTO forms VALUES ('герин','гер')")
+            for word, title, press in (("гер", "газета", 1), ("герин", "В", 0),
+                                       ("гер", "А", 0), ("гер", "А", 0),
+                                       ("гер", "Б", 0), ("гергн", "Г", 0)):
+                root = "гер" if word == "герин" else word
+                db.execute("INSERT INTO quotes VALUES (?,?,?,?,?,?,?)",
+                           (word, root, word, title, "", press, 0))
+            rows = _examples(db, ["гер"], 10)
+            self.assertEqual([x.source for x in rows], ["А", "Б", "А", "В", "газета"])
+            self.assertTrue(rows[3].variant)
+            self.assertFalse(rows[-1].variant)
+
+    def test_escaped_output(self):
+        with patch("bot.context.search", return_value=(
+                [Meaning("гер", "", "<дом>", "А & Б")],
+                [Example("«Гер» & <…>", "А & Б", 1, 4, False)])):
+            html = answer("гер")
+        self.assertIn("«<b>Гер</b>» &amp; &lt;…&gt;", html)
+        self.assertIn("&lt;дом&gt;", html)
+        self.assertIn("А &amp; Б", html)
