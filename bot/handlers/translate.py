@@ -8,6 +8,7 @@
 import asyncio
 import json
 import logging
+import re
 
 from aiogram import F, Router
 from aiogram.enums import ChatAction
@@ -46,7 +47,9 @@ async def handle_text(
     user передаётся явно, когда запрос пришёл нажатием inline-кнопки:
     у message в этом случае from_user — сам бот, а не человек."""
     if target == "context":
-        await message.answer(await asyncio.to_thread(context.answer, text))
+        sender = user or message.from_user
+        body, keyboard = await asyncio.to_thread(context.response, text, sender.id if sender else 0)
+        await message.answer(body, reply_markup=keyboard)
         return
 
     action = ChatAction.UPLOAD_PHOTO if target == core.TARGET_IMAGE else ChatAction.TYPING
@@ -201,6 +204,27 @@ async def any_text(
 async def non_text(message: Message) -> None:
     # фото и картинки файлом сюда не доходят — их забирает роутер ocr
     await message.answer(texts.NON_TEXT)
+
+
+@router.callback_query(F.data.startswith("ctx:"))
+async def context_page(callback: CallbackQuery) -> None:
+    match = re.fullmatch(r"ctx:(\d{1,20}):(\d{1,9})", callback.data or "")
+    message = callback.message
+    if not match or not isinstance(message, Message) or not (message.text or "").startswith("🔎 "):
+        await callback.answer("Повторите поиск через /context")
+        return
+    if int(match[1]) != callback.from_user.id:
+        await callback.answer("Это чужой поиск. Начните свой через /context")
+        return
+    await callback.answer()
+    query = message.text.splitlines()[0].removeprefix("🔎 ")
+    body, keyboard = await asyncio.to_thread(
+        context.response, query, callback.from_user.id, int(match[2]), correct=False)
+    try:
+        await message.edit_text(body, reply_markup=keyboard)
+    except TelegramBadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise
 
 
 @router.callback_query(F.data.startswith(f"{keyboards.CB_CONVERT}:"))

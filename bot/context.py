@@ -1,8 +1,9 @@
 """HTML for /context. Escape both dictionary entries and corpus excerpts."""
 from html import escape
 
-from core.context_search import search, words
-from core.fix_letters import normalize_lookalikes
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from core.context_search import PAGE_SIZE, search_page
 
 
 def _short(text, size):
@@ -12,17 +13,37 @@ def _short(text, size):
     return head + "…"
 
 
-def answer(text):
-    try:
-        meanings, examples = search(text)
-    except ValueError as exc:
-        return str(exc)
+def _keyboard(page, owner):
+    buttons = []
+    if page.number >= 10:
+        buttons.append(("−10", page.number - 10))
+    if page.number:
+        buttons.append(("‹ Назад", page.number - 1))
+    if page.number + 1 < page.pages:
+        buttons.append(("Дальше ›", page.number + 1))
+    if page.number + 10 < page.pages:
+        buttons.append(("+10", page.number + 10))
+    if buttons:
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=label, callback_data=f"ctx:{owner}:{number}")
+            for label, number in buttons
+        ]])
 
-    split = len(words(normalize_lookalikes(text))) > 1 and " " not in meanings[0].word
+
+def response(text, owner, number=0, *, correct=True):
+    try:
+        page = search_page(text, number, correct=correct)
+    except ValueError as exc:
+        return str(exc), None
+
+    meanings, examples = page.meanings, page.examples
+    split = " " in page.query and " " not in meanings[0].word
     heading = "Перевод по словам" if split else "Перевод"
     if " " in meanings[0].word:
         heading = "Перевод в «Джангаре»"
-    lines = [f"<b>{heading}</b>"]
+    # Telegram returns this first line as plain text on callbacks. Keeping the
+    # corrected query here allows pagination after a restart without storing queries.
+    lines = [f"🔎 <b>{escape(page.query)}</b>", f"<b>{heading}</b>"]
     for item in meanings:
         label = f"<b>{escape(item.word)}</b>"
         if item.base:
@@ -34,12 +55,20 @@ def answer(text):
             lines.append(f"{label} — перевода нет")
 
     lines.append("\n<b>В текстах</b>")
+    if examples:
+        lines.append(f"Цитат — {page.total} · Источников — {page.sources}")
     if not examples:
         lines.append("В подборке нет примеров. Попробуйте другую форму или одно слово.")
-    for i, example in enumerate(examples, 1):
+    for i, example in enumerate(examples, page.number * PAGE_SIZE + 1):
         a, b = example.start, example.end
         quote = (escape(example.text[:a]) + "<b>" + escape(example.text[a:b])
                  + "</b>" + escape(example.text[b:]))
         tag = "<i>Другая форма</i> · " if example.variant else ""
         lines.append(f"{i}. {tag}{quote}\n<i>— {escape(example.source)}</i>")
-    return "\n".join(lines)
+    if page.pages > 1:
+        lines.append(f"\nСтраница {page.number + 1} из {page.pages}")
+    return "\n".join(lines), _keyboard(page, owner)
+
+
+def answer(text):
+    return response(text, 0)[0]

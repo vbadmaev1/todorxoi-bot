@@ -4,6 +4,8 @@ Only fields explicitly listed here may be included in the public index.
 Neither original scans nor the local corpus database belong in git.
 """
 import argparse
+from collections import Counter
+from itertools import groupby
 from contextlib import closing
 from pathlib import Path
 import re
@@ -29,11 +31,12 @@ def excerpts(corpus, full=False):
     """)
     for src, kind, author, title, path in sources:
         secondary = kind == "kit" and "дегтрмүд | books" not in path and "Бембин Тимофе" not in path
-        if secondary and not author and not full:
+        if secondary and not author and not full and not re.search("[әөүһҗң]", title, re.I):
             continue
         name = " — ".join(filter(None, (author, title.split(" = ")[0])))
         if not title or len(name) > 160 or re.search(r'[/\\@<>]|https?:', name):
             continue
+        press = int(bool(re.search("хальмг [уү]нн", name, re.I)))
         rows = corpus.execute("""
             SELECT p.page,p.location,p.body,p.quality,g.method,g.confidence,p.ordinal
             FROM passages p JOIN pages g USING(source,page)
@@ -74,7 +77,7 @@ def excerpts(corpus, full=False):
             if method in ("tesseract", "prior_ocr"):
                 loc += " · OCR"
             score = cost + abs(len(tokens)-9) + (kind == "flipbooks") * 3
-            candidates.append((score, tokens, text, name, loc))
+            candidates.append((score, tokens, text, name, loc, press))
         if not candidates:
             continue
         if full:
@@ -82,26 +85,63 @@ def excerpts(corpus, full=False):
             continue
         total = corpus.execute("SELECT sum(fragments) FROM pages WHERE source=?", (src,)).fetchone()[0]
         n = min(len(candidates), total // 10, 450 if kind == "kit" and not secondary else 100)
-        # One good sentence per interval avoids consecutive stretches of a book.
+        # Keep the original distributed sample, then favour less common vocabulary.
+        chosen = set()
         for i in range(n):
             lo = len(candidates) * i // n
             hi = len(candidates) * (i+1) // n
-            yield min(candidates[lo:hi], key=lambda x: x[0])
-    if full:
-        # Other sources of the original concordance are restricted to the local index.
-        for body, title, author, loc in corpus.execute("""
-            SELECT body,title,author,location FROM concordance
-            WHERE method IS NULL AND press=0 AND coverage=1 AND length(body) BETWEEN 20 AND 145
-              AND collection IN ('Корпус книг Todorxoi','Җаңһр','Пословицы','Архив web-corpora.net','Oyrad Corpus')
-            ORDER BY rowid
-        """):
-            name = " — ".join(filter(None, (author, title)))
-            if len(name)>150 or len(loc)>110 or not re.search("[А-Яа-я]", title):
+            chosen.add(min(range(lo, hi), key=lambda j: candidates[j][0]))
+        budget = min(len(candidates), total // 5, 1200)
+        freq = Counter(w for _, tokens, *_ in candidates for w in set(tokens))
+
+        def priority(j):
+            score, tokens, *_ = candidates[j]
+            return score - sum(1 / freq[w] for w in dict.fromkeys(tokens))
+
+        extra = sorted((j for j in range(len(candidates)) if j not in chosen), key=priority)
+        chosen.update(extra[:budget-len(chosen)])
+        for j in sorted(chosen):
+            yield candidates[j]
+
+    # The base index already samples fairy tales, proverbs, prose and the newspaper.
+    rows = corpus.execute("""
+        SELECT c.source,c.body,c.title,c.author,c.location,c.collection,c.press,s.path,c.coverage
+        FROM concordance c JOIN sources s ON s.id=c.source
+        WHERE c.method IS NULL AND c.collection IN (
+            'Oyrad Corpus','Хальмг үнн','Архив web-corpora.net','Корпус книг Todorxoi',
+            'Җаңһр','Пословицы','Очра Номт · OCR')
+        ORDER BY c.press,c.source,c.rowid
+    """)
+    for _, group in groupby(rows, key=lambda row: row[0]):
+        items = list(group)
+        _, _, title, author, _, kind, press, path, _ = items[0]
+        if kind == "Oyrad Corpus":
+            if "/fairy_tales/" in path and re.search("[А-Яа-я]", title):
+                if not full:
+                    continue
+                title = "Сказка «" + title.removesuffix(" xal") + "»"
+            elif "/Jangar/" in path:
+                title = "Җаңһр · Oyrad Corpus · " + title
+            else:
+                title = "Oyrad Corpus · " + title.replace("_", " ")
+        elif not full and not (kind == "Архив web-corpora.net" and press):
+            continue
+        elif kind == "Хальмг үнн":
+            title = "Хальмг үнн · " + title
+        name = " — ".join(filter(None, (author, title)))
+        if not title or len(name)>160 or re.search(r'[/\\@<>]|https?:', name):
+            continue
+        candidates = []
+        for _, body, _, _, loc, _, _, _, coverage in items:
+            if coverage < 0.94 or len(loc)>110 or not eligible(body):
                 continue
-            if eligible(body) and body.lstrip("«—–- ")[:1].isupper():
-                tokens = words(body)
-                if 4 <= len(tokens) <= 18:
-                    yield abs(len(tokens)-9)+1, tokens, body, name, loc
+            tokens = words(body)
+            if 4 <= len(tokens) <= 20 and body.lstrip("«—–- ")[:1].isupper():
+                candidates.append((abs(len(tokens)-9)+2, tokens, body, name, loc, int(press)))
+        if full:
+            yield from candidates
+        else:
+            yield from sorted(candidates, key=lambda x: x[0])[:min(len(items)//5, 8 if press else 450)]
 
 
 def expand(db, corpus, full=False):
@@ -114,12 +154,12 @@ def expand(db, corpus, full=False):
             seen.add(key)
             rows.append((key, body, title, location, press, cost))
     count = len(rows)
-    for cost, tokens, body, title, loc in excerpts(corpus, full):
+    for cost, tokens, body, title, loc, press in excerpts(corpus, full):
         key = " ".join(tokens)
         if key in seen:
             continue
         seen.add(key)
-        rows.append((key, body, title, loc, 0, cost))
+        rows.append((key, body, title, loc, press, cost))
     if len(rows) <= count:
         raise ValueError("No new excerpts found")
     db.execute("DELETE FROM quotes")

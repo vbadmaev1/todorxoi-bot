@@ -3,8 +3,8 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-from bot.context import answer
-from core.context_search import Example, Meaning, _examples, search
+from bot.context import answer, response
+from core.context_search import Example, Meaning, Page, _examples, search, search_page
 from tools.build_context import SCHEMA
 
 
@@ -16,8 +16,10 @@ class ContextSearch(unittest.TestCase):
         translations, examples = search("«СӘН  КҮН»")
         self.assertEqual([x.word for x in translations], ["сән", "күн"])
         self.assertTrue(examples)
+        self.assertFalse(examples[0].variant)
         for example in examples:
-            self.assertEqual(example.text[example.start:example.end].lower(), "сән күн")
+            if not example.variant:
+                self.assertEqual(example.text[example.start:example.end].lower(), "сән күн")
             self.assertTrue(example.source)
 
     def test_corpus_and_dictionary(self):
@@ -75,10 +77,37 @@ class ContextSearch(unittest.TestCase):
             self.assertFalse(rows[-1].variant)
 
     def test_escaped_output(self):
-        with patch("bot.context.search", return_value=(
+        with patch("bot.context.search_page", return_value=Page("гер",
                 [Meaning("гер", "", "<дом>", "А & Б")],
-                [Example("«Гер» & <…>", "А & Б", 1, 4, False)])):
+                [Example("«Гер» & <…>", "А & Б", 1, 4, False)], 1, 1, 0, 1)):
             html = answer("гер")
         self.assertIn("«<b>Гер</b>» &amp; &lt;…&gt;", html)
         self.assertIn("&lt;дом&gt;", html)
         self.assertIn("А &amp; Б", html)
+
+
+    def test_pagination(self):
+        _, expected = search("сән күн")
+        first = search_page("сян кюн")
+        self.assertGreater(first.pages, 1)
+        self.assertEqual(first.total, len(expected))
+        self.assertEqual(first.query, "сән күн")
+        actual = []
+        for i in range(first.pages):
+            with patch("core.fix_letters.fix_text", side_effect=AssertionError):
+                page = search_page(first.query, i, correct=False)
+            actual.extend(page.examples)
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(set(x.text for x in actual)), len(expected))
+        last = search_page("сән күн", 999999)
+        self.assertEqual(last.number, first.pages - 1)
+        _, buttons = response("сән күн", 42, last.number)
+        self.assertTrue(all(int(b.callback_data.split(":")[-1]) < last.number
+                            for b in buttons.inline_keyboard[0]))
+        self.assertIsNone(response("җҗҗҗҗ", 42)[1])
+        self.assertIsNone(response("?", 42)[1])
+
+    def test_long_navigation(self):
+        _, buttons = response("чон", 42, 10)
+        self.assertEqual([b.callback_data for b in buttons.inline_keyboard[0]],
+                         ["ctx:42:0", "ctx:42:9", "ctx:42:11", "ctx:42:20"])
