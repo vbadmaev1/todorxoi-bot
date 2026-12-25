@@ -4,6 +4,7 @@ import os
 import re
 import sqlite3
 import unicodedata
+from collections import deque
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,26 +64,25 @@ def _translate(db, query):
     return result
 
 
-def _examples(db, query, limit):
-    # Both FTS phrases have exactly one token per original word. Keep positions
-    # aligned to highlight the actual inflected form, even for multi-word queries.
+def _matches(db, query):
+    """Rank lightweight references across the whole result before slicing pages."""
     bases = [_base(db, w) for w in query]
+    exact = " " + " ".join(query) + " "
     result = []
+    titles = set()
     for press in (0, 1):
         for column, target in (("surface", query), ("roots", bases)):
+            variant = column == "roots"
             match = column + ':"' + " ".join(target) + '"'
             rows = db.execute("""
-                SELECT surface, roots, body, title, location FROM quotes
+                SELECT rowid, title, surface, roots FROM quotes
                 WHERE quotes MATCH ? AND press=? ORDER BY quality, rowid
             """, (match, press))
-            # Read best matches first. Stop once we have enough distinct works.
             buckets = {}
-            remaining = limit - len(result)
-            for surface, roots, body, title, location in rows:
+            for rowid, title, surface, roots in rows:
+                if variant and exact in " " + surface + " ":
+                    continue
                 original = surface.split()
-                variant = column == "roots"
-                if variant and (" " + " ".join(query) + " ") in (" " + surface + " "):
-                    continue  # previously ranked as an exact match
                 tokens = roots.split() if variant else original
                 for i in range(len(tokens) - len(target) + 1):
                     if tokens[i:i+len(target)] != target:
@@ -90,36 +90,83 @@ def _examples(db, query, limit):
                     if variant and len(query) > 1 and not any(
                             a == b for a, b in zip(original[i:], query)):
                         continue
-                    positions = list(WORD.finditer(body))
-                    start = positions[i].start()
-                    end = positions[i+len(target)-1].end()
-                    source = " · ".join(filter(None, (title, location)))
-                    buckets.setdefault(title, []).append(Example(body, source, start, end, variant))
+                    buckets.setdefault(title, deque()).append((rowid, i, variant))
                     break
-                if len(buckets) >= remaining:
-                    break
-            for depth in range(remaining):
-                for bucket in buckets.values():
-                    if depth < len(bucket):
-                        result.append(bucket[depth])
-                        if len(result) == limit:
-                            return result
-    return result
+            titles.update(buckets)
+            active = deque(buckets.values())
+            while active:
+                bucket = active.popleft()
+                result.append(bucket.popleft())
+                if bucket:
+                    active.append(bucket)
+    return result, len(titles)
 
 
-def search(text, path=None):
-    if path is None:
-        path = Path(os.environ.get("CONTEXT_INDEX") or INDEX).expanduser().resolve()
+def _render_examples(db, refs, width):
+    examples = []
+    for rowid, i, variant in refs:
+        body, title, location = db.execute(
+            "SELECT body, title, location FROM quotes WHERE rowid=?", (rowid,)
+        ).fetchone()
+        positions = list(WORD.finditer(body))
+        source = " · ".join(filter(None, (title, location)))
+        examples.append(Example(body, source, positions[i].start(),
+                                positions[i+width-1].end(), variant))
+    return examples
+
+
+def _examples(db, query, limit=None):
+    refs, _ = _matches(db, query)
+    return _render_examples(db, refs[:limit], len(query))
+
+
+def _query(text, correct):
     text = fix_letters.normalize_lookalikes(text)
     query = words(text)
     if not 1 <= len(query) <= MAX_WORDS or len(text) > 120 or re.search(
             r"[^а-яёәөүһҗң\s.,!?…«»“”\"'—–-]", text, re.I):
         raise ValueError("Введите от 1 до 6 слов калмыцкой кириллицей, например «сән күн».")
+    if not correct:
+        return query
     # Correct the whole phrase once, so both lookups use the same spelling.
     # Let the automatic detector decide whether to change anything.
     try:
         query = words(fix_letters.fix_text(text).text)
     except OSError:
         log.exception("Словарь исправлений недоступен, ищем исходный текст")
+    return query
+
+
+@dataclass(frozen=True)
+class Page:
+    query: str
+    meanings: list[Meaning]
+    examples: list[Example]
+    total: int
+    sources: int
+    number: int
+    pages: int
+
+
+PAGE_SIZE = 5
+
+
+def search_page(text, number=0, *, path=None, correct=True):
+    query = _query(text, correct)
+    path = Path(path or os.environ.get("CONTEXT_INDEX") or INDEX).expanduser().resolve()
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-        return _translate(db, query), _examples(db, query, 3)
+        refs, sources = _matches(db, query)
+        pages = max(1, (len(refs) + PAGE_SIZE - 1) // PAGE_SIZE)
+        number = min(max(0, number), pages - 1)
+        offset = number * PAGE_SIZE
+        examples = _render_examples(db, refs[offset:offset+PAGE_SIZE], len(query))
+        return Page(" ".join(query), _translate(db, query), examples,
+                    len(refs), sources, number, pages)
+
+
+def search(text, path=None):
+    """Return all matches for offline callers. Telegram uses search_page."""
+    query = _query(text, True)
+    path = Path(path or os.environ.get("CONTEXT_INDEX") or INDEX).expanduser().resolve()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        return _translate(db, query), _examples(db, query)

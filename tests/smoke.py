@@ -141,7 +141,7 @@ def doc_msg(file_id, file_name, mime_type):
     )
 
 
-def cb(data, message_id=1001):
+def cb(data, message_id=1001, text="—"):
     return Update(
         update_id=_next_id(),
         callback_query=CallbackQuery(
@@ -154,7 +154,7 @@ def cb(data, message_id=1001):
                 date=datetime.now(timezone.utc),
                 chat=CHAT,
                 from_user=User(id=7, is_bot=True, first_name="bot", username="b"),
-                text="—",
+                text=text,
             ),
         ),
     )
@@ -223,7 +223,19 @@ async def main():
     check("сән күн" in m.text, "кнопка поиска показывает пример")
     await dp.feed_update(bot, msg("чон"))
     _, m = session.last("SendMessage")
-    check("волк" in m.text and m.text.count("<i>— ") == 3, "поиск по следующему сообщению")
+    check("волк" in m.text and m.text.count("<i>— ") == 5, "поиск по следующему сообщению")
+    forward = m.reply_markup.inline_keyboard[0][0]
+    await dp.feed_update(bot, cb(forward.callback_data, text="🔎 чон\nПеревод"))
+    _, second = session.last("EditMessageText")
+    check("Страница 2 из" in second.text and "\n6. " in second.text and second.message_id == 1001,
+          "переход к следующим примерам в том же сообщении")
+    back = second.reply_markup.inline_keyboard[0][0]
+    await dp.feed_update(bot, cb(back.callback_data, text="🔎 чон\nПеревод"))
+    _, first = session.last("EditMessageText")
+    check(first.text == m.text, "возврат к первой странице")
+    await dp.feed_update(bot, cb("ctx:99:2", text="🔎 чон"))
+    _, denied = session.last("AnswerCallbackQuery")
+    check("чужой" in denied.text, "чужие страницы не переключаются")
     await dp.feed_update(bot, msg("/context сән күн"))
     _, m = session.last("SendMessage")
     check("по словам" in m.text and "<b>сән күн</b>" in m.text.lower(), "поиск фразы")
