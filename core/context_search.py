@@ -5,7 +5,8 @@ import re
 import sqlite3
 import unicodedata
 from collections import deque
-from contextlib import closing
+from contextlib import closing, contextmanager
+from functools import lru_cache
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +37,8 @@ class Example:
     start: int
     end: int
     variant: bool
+    before: str = ""
+    after: str = ""
 
 
 def _meaning(db, key):
@@ -64,22 +67,35 @@ def _translate(db, query):
     return result
 
 
+@contextmanager
+def open_index(path):
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='shards'").fetchone():
+            for i, (name,) in enumerate(db.execute("SELECT name FROM shards ORDER BY name"), 1):
+                if not re.fullmatch(r"context-[0-9]+[.]db", name):
+                    raise ValueError("Некорректное имя части индекса")
+                uri = (path.parent / name).as_uri() + "?mode=ro&immutable=1"
+                db.execute(f"ATTACH DATABASE ? AS part{i}", (uri,))
+        yield db
+
+
 def _matches(db, query):
-    """Rank lightweight references across the whole result before slicing pages."""
+    """Merge all shards before rotating works and slicing pages."""
+    query = list(query)
     bases = [_base(db, w) for w in query]
     exact = " " + " ".join(query) + " "
-    result = []
-    titles = set()
-    for press in (0, 1):
+    groups = {(press, variant): [] for press in (0, 1) for variant in (False, True)}
+    for _, schema, _ in db.execute("PRAGMA database_list").fetchall():
+        if schema == "temp":
+            continue
         for column, target in (("surface", query), ("roots", bases)):
             variant = column == "roots"
             match = column + ':"' + " ".join(target) + '"'
-            rows = db.execute("""
-                SELECT rowid, title, surface, roots FROM quotes
-                WHERE quotes MATCH ? AND press=? ORDER BY quality, rowid
-            """, (match, press))
-            buckets = {}
-            for rowid, title, surface, roots in rows:
+            rows = db.execute(f"""
+                SELECT rowid, title, surface, roots, press, quality FROM {schema}.quotes
+                WHERE quotes MATCH ?
+            """, (match,))
+            for rowid, title, surface, roots, press, quality in rows:
                 if variant and exact in " " + surface + " ":
                     continue
                 original = surface.split()
@@ -90,28 +106,53 @@ def _matches(db, query):
                     if variant and len(query) > 1 and not any(
                             a == b for a, b in zip(original[i:], query)):
                         continue
-                    buckets.setdefault(title, deque()).append((rowid, i, variant))
+                    groups[int(press), variant].append((quality, schema, rowid, title, i))
                     break
-            titles.update(buckets)
-            active = deque(buckets.values())
-            while active:
-                bucket = active.popleft()
-                result.append(bucket.popleft())
-                if bucket:
-                    active.append(bucket)
+    result = []
+    titles = set()
+    for (_, variant), hits in groups.items():
+        buckets = {}
+        hits.sort()
+        for _, schema, rowid, title, i in hits:
+            buckets.setdefault(title, deque()).append((schema, rowid, i, variant))
+        titles.update(buckets)
+        active = deque(buckets.values())
+        while active:
+            bucket = active.popleft()
+            result.append(bucket.popleft())
+            if bucket:
+                active.append(bucket)
     return result, len(titles)
+
+
+@lru_cache(maxsize=12)
+def _ranked(path, version, query):
+    # Reuse row references for page turns. Never cache open connections or bodies.
+    with open_index(path) as db:
+        return _matches(db, query)
 
 
 def _render_examples(db, refs, width):
     examples = []
-    for rowid, i, variant in refs:
+    linked = db.execute("SELECT 1 FROM sqlite_master WHERE name='links'").fetchone()
+    for schema, rowid, i, variant in refs:
         body, title, location = db.execute(
-            "SELECT body, title, location FROM quotes WHERE rowid=?", (rowid,)
+            f"SELECT body, title, location FROM {schema}.quotes WHERE rowid=?", (rowid,)
         ).fetchone()
+        before = after = ""
+        if linked:
+            pair = db.execute(f"""
+                SELECT prev.body, next.body FROM {schema}.links AS l
+                LEFT JOIN {schema}.quotes AS prev ON prev.rowid=l.before_id
+                LEFT JOIN {schema}.quotes AS next ON next.rowid=l.after_id
+                WHERE l.id=?
+            """, (rowid,)).fetchone()
+            if pair:
+                before, after = pair[0] or "", pair[1] or ""
         positions = list(WORD.finditer(body))
         source = " · ".join(filter(None, (title, location)))
         examples.append(Example(body, source, positions[i].start(),
-                                positions[i+width-1].end(), variant))
+                                positions[i+width-1].end(), variant, before, after))
     return examples
 
 
@@ -154,8 +195,8 @@ PAGE_SIZE = 5
 def search_page(text, number=0, *, path=None, correct=True):
     query = _query(text, correct)
     path = Path(path or os.environ.get("CONTEXT_INDEX") or INDEX).expanduser().resolve()
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-        refs, sources = _matches(db, query)
+    refs, sources = _ranked(path, path.stat().st_mtime_ns, tuple(query))
+    with open_index(path) as db:
         pages = max(1, (len(refs) + PAGE_SIZE - 1) // PAGE_SIZE)
         number = min(max(0, number), pages - 1)
         offset = number * PAGE_SIZE
@@ -168,5 +209,5 @@ def search(text, path=None):
     """Return all matches for offline callers. Telegram uses search_page."""
     query = _query(text, True)
     path = Path(path or os.environ.get("CONTEXT_INDEX") or INDEX).expanduser().resolve()
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+    with open_index(path) as db:
         return _translate(db, query), _examples(db, query)

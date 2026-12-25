@@ -208,7 +208,7 @@ async def non_text(message: Message) -> None:
 
 @router.callback_query(F.data.startswith("ctx:"))
 async def context_page(callback: CallbackQuery) -> None:
-    match = re.fullmatch(r"ctx:(\d{1,20}):(\d{1,9})", callback.data or "")
+    match = re.fullmatch(r"ctx:(\d{1,20}):(\d{1,9})(?::([0-4]))?", callback.data or "")
     message = callback.message
     if not match or not isinstance(message, Message) or not (message.text or "").startswith("🔎 "):
         await callback.answer("Повторите поиск через /context")
@@ -219,7 +219,8 @@ async def context_page(callback: CallbackQuery) -> None:
     await callback.answer()
     query = message.text.splitlines()[0].removeprefix("🔎 ")
     body, keyboard = await asyncio.to_thread(
-        context.response, query, callback.from_user.id, int(match[2]), correct=False)
+        context.response, query, callback.from_user.id, int(match[2]), correct=False,
+        detail=int(match[3]) if match[3] is not None else None)
     try:
         await message.edit_text(body, reply_markup=keyboard)
     except TelegramBadRequest as exc:
