@@ -23,11 +23,14 @@ def eligible(text):
 def excerpts(corpus, full=False):
     """Sample across each work. Keep clean pages with high vocabulary coverage."""
     sources = corpus.execute("""
-        SELECT id,collection,author,title,n_pages FROM sources
+        SELECT id,collection,author,title,path FROM sources
         WHERE collection IN ('kit','pdf','flipbooks')
         ORDER BY CASE collection WHEN 'pdf' THEN 0 WHEN 'kit' THEN 1 ELSE 2 END, id
     """)
-    for src, kind, author, title, pages in sources:
+    for src, kind, author, title, path in sources:
+        secondary = kind == "kit" and "дегтрмүд | books" not in path and "Бембин Тимофе" not in path
+        if secondary and not author and not full:
+            continue
         name = " — ".join(filter(None, (author, title.split(" = ")[0])))
         if not title or len(name) > 160 or re.search(r'[/\\@<>]|https?:', name):
             continue
@@ -35,12 +38,20 @@ def excerpts(corpus, full=False):
             SELECT p.page,p.location,p.body,p.quality,g.method,g.confidence,p.ordinal
             FROM passages p JOIN pages g USING(source,page)
             LEFT JOIN excluded e USING(source,page)
-            WHERE p.source=? AND p.quality IS NOT NULL AND e.reason IS NULL
-              AND p.coverage>=0.94 AND p.quality<=5
+            WHERE p.source=? AND e.reason IS NULL
+              AND ((p.coverage>=0.94 AND p.quality<=5) OR
+                 (? AND p.coverage=1 AND p.edits='[]' AND g.method='layer'
+                  AND length(p.body) BETWEEN 38 AND 120))
             ORDER BY p.page,p.ordinal
-        """, (src,))
+        """, (src, secondary))
         candidates = []
         for page, loc, text, cost, method, confidence, ordinal in rows:
+            if secondary:
+                if not re.fullmatch(r'[«—– ]*[А-ЯЁӘӨҮҺҖҢ][а-яёәөүһҗң ,.—–«»?!-]+', text):
+                    continue
+                if not re.search('[әөүһҗң]', text, re.I) or text.count(",") > 3:
+                    continue
+                cost = 6
             if kind == "pdf" and page <= 2:
                 continue
             if method == "tesseract" and confidence < 83:
@@ -70,7 +81,7 @@ def excerpts(corpus, full=False):
             yield from candidates
             continue
         total = corpus.execute("SELECT sum(fragments) FROM pages WHERE source=?", (src,)).fetchone()[0]
-        n = min(len(candidates), total // 10, 450 if kind == "kit" else 100)
+        n = min(len(candidates), total // 10, 450 if kind == "kit" and not secondary else 100)
         # One good sentence per interval avoids consecutive stretches of a book.
         for i in range(n):
             lo = len(candidates) * i // n
