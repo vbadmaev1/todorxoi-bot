@@ -224,6 +224,15 @@ async def main():
     await dp.feed_update(bot, msg("чон"))
     _, m = session.last("SendMessage")
     check("волк" in m.text and m.text.count("<i>— ") == 5, "поиск по следующему сообщению")
+    expand = m.reply_markup.inline_keyboard[-1][0]
+    await dp.feed_update(bot, cb(expand.callback_data, text="🔎 чон\nПеревод"))
+    _, detail = session.last("EditMessageText")
+    check("Пример 1 из" in detail.text and "<b>чон</b>" in detail.text and
+          "<i>— " in detail.text, "раскрытие примера с окружением и источником")
+    await dp.feed_update(bot, cb(detail.reply_markup.inline_keyboard[0][0].callback_data,
+                                 text="🔎 чон\nПример 1"))
+    _, restored = session.last("EditMessageText")
+    check(restored.text == m.text, "возврат из контекста к списку примеров")
     forward = m.reply_markup.inline_keyboard[0][0]
     await dp.feed_update(bot, cb(forward.callback_data, text="🔎 чон\nПеревод"))
     _, second = session.last("EditMessageText")
