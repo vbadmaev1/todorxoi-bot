@@ -4,7 +4,7 @@ from contextlib import closing
 from unittest.mock import patch
 
 from bot.context import answer, response
-from core.context_search import Example, Meaning, Page, _examples, search, search_page
+from core.context_search import Example, Meaning, Page, _examples, search, search_page, words
 from tools.build_context import SCHEMA
 
 
@@ -19,7 +19,7 @@ class ContextSearch(unittest.TestCase):
         self.assertFalse(examples[0].variant)
         for example in examples:
             if not example.variant:
-                self.assertEqual(example.text[example.start:example.end].lower(), "сән күн")
+                self.assertEqual(words(example.text[example.start:example.end]), ["сән", "күн"])
             self.assertTrue(example.source)
 
     def test_corpus_and_dictionary(self):
